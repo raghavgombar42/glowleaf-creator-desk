@@ -1,0 +1,20 @@
+# Backup clock. The main clock is Supabase pg_cron (every minute). This one runs every
+# 5 minutes and also keeps the free Supabase project from pausing for inactivity.
+# Needs two repository secrets: APP_URL (https://<app>.vercel.app) and CRON_SECRET.
+name: clock
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch: {}
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Tick the desk
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then echo "secrets not set; skipping"; exit 0; fi
+          curl -fsS -m 60 -X POST -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/tick" | head -c 400
