@@ -7,3 +7,6 @@ next-env.d.ts
 .vercel
 .data
 coverage
+
+.vercel
+.env*

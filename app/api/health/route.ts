@@ -21,9 +21,15 @@ export async function GET() {
     out.outbox = q;
     const [r] = await d.q(`select count(*) filter (where status = 'running')::int as running from runs`);
     out.runs_in_progress = r.running;
-  } catch {
+  } catch (e) {
     ok = false;
     out.database = "error";
+    // A short reason, with anything that looks like a host, address or secret removed.
+    out.database_error = String((e as Error)?.message ?? e)
+      .replace(/postgres(ql)?:\/\/\S+/gi, "<url>")
+      .replace(/[\w.-]+\.(supabase|pooler)\.[\w.]+/gi, "<host>")
+      .replace(/[A-Za-z0-9_\-]{24,}/g, "…")
+      .slice(0, 160);
   }
   const g = await gmailHealth();
   out.email = g.status;
