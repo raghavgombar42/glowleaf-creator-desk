@@ -1,5 +1,6 @@
 import { aiConfigured, aiProvider } from "@/lib/reader";
 import { TIMING } from "@/lib/config";
+import { localDevOnly } from "@/lib/db";
 import { db, gmailHealth, json } from "@/lib/server";
 
 export const runtime = "nodejs";
@@ -12,7 +13,7 @@ export async function GET() {
   try {
     const d = await db();
     await d.q("select 1");
-    out.database = process.env.DATABASE_URL ? "connected" : "local (no DATABASE_URL)";
+    out.database = process.env.DATABASE_URL && !localDevOnly() ? "connected" : "local (embedded)";
     const [kv] = await d.q(`select at from kv where k = 'last_tick'`);
     const age = kv ? Math.round((Date.now() - new Date(kv.at).getTime()) / 1000) : null;
     out.clock = { last_tick_seconds_ago: age, healthy: age !== null && age < 180 };

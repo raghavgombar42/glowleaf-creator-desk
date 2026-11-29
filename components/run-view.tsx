@@ -124,7 +124,7 @@ export function RunView({ initial, timing, openInvite }: { initial: Detail; timi
         </Card>
       </div>
 
-      <div className="mt-6 border-b border-line flex gap-1 overflow-x-auto" role="tablist">
+      <div className="mt-6 border-b border-line flex gap-1 overflow-x-auto overflow-y-hidden" role="tablist">
         {TABS.map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`relative shrink-0 px-3 h-10 text-[13.5px] ${tab === t ? "text-ink font-medium" : "text-ink-3 hover:text-ink-2"}`}>
             {t}
@@ -167,7 +167,7 @@ function nextStep(i: Inv, t: Timing, vnow: number, hardStop: number): string {
 function Board({ invs, timing, vnow, hardStop, onOpen }: { invs: Inv[]; timing: Timing; vnow: number; hardStop: number; onOpen: (id: string) => void }) {
   return (
     <Card className="overflow-hidden">
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto overflow-y-hidden">
         <table className="w-full text-[13px]">
           <thead>
             <tr className="text-left text-[11.5px] uppercase tracking-[0.06em] text-ink-3 border-b border-line bg-ivory/50">

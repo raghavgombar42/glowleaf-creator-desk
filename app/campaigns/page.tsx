@@ -2,11 +2,12 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { Card, Empty, ModeBadge, OutcomeBar, Page, PageHead, ago, istTime, rupees } from "@/components/ui";
 import { listRuns } from "@/lib/queries";
-import { db } from "@/lib/server";
+import { db, nudgeClock } from "@/lib/server";
 
 export const dynamic = "force-dynamic";
 
 export default async function Campaigns() {
+  await nudgeClock();
   const runs = await listRuns(await db(), 60);
   return (
     <Page>

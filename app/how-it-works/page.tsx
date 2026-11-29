@@ -12,7 +12,7 @@ const LANES: Lane[] = [
   { who: "Brand Manager", role: "uploads, decides escalations", icon: UserRound, tone: "border-l-[#c98a3a]", cells: { Trigger: ["1 Uploads the roster (.xlsx)"], Output: ["12 Reads ESCALATION [INV-xxx]", "13 Gets one Creator outreach summary"] } },
   { who: "Desk (code)", role: "Next.js on Vercel + Supabase", icon: Cog, tone: "border-l-forest", cells: { Input: ["2 Checks the whole file; any error → nothing sent, manager told"], Context: ["3 Fee rules per creator: standard, approved max", "Invitation: deliverables, deadline"], Processing: ["4 Sends offer at the standard fee", "7 Fee rules decide: confirm, counter once at max, polite no, escalate", "8 Clock: 1 reminder, then no response; hard stop at 1 h 50"], Output: ["9 Templated email, subject starts [INV-xxx]"] } },
   { who: "Gmail", role: "desk mailbox, Gmail API", icon: Mail, tone: "border-l-[#33617f]", cells: { Input: ["5 Creator replies arrive; matched by thread, or [INV-xxx] + sender"], Output: ["10 Emails go out; bounces come back"] } },
-  { who: "Gemini Flash", role: "reads replies only", icon: Bot, tone: "border-l-[#8b79a8]", cells: { AI: ["6 Reads the reply → intent, fee named, out-of-scope asks, confidence (JSON)"] } },
+  { who: "AI model", role: "Azure OpenAI or Gemini Flash; reads replies only", icon: Bot, tone: "border-l-[#8b79a8]", cells: { AI: ["6 Reads the reply → intent, fee named, out-of-scope asks, confidence (JSON)"] } },
   { who: "Scheduler", role: "Supabase pg_cron, every minute", icon: Clock3, tone: "border-l-sage", cells: { Trigger: ["Every minute: read inbox, run timers, send queue"] } },
 ];
 

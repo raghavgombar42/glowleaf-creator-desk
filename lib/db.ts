@@ -151,12 +151,16 @@ create table if not exists kv (
 );
 `;
 
+/** `next dev` on a laptop never touches the real database or the real Gmail, so local
+ *  experiments can't leak into the live desk. Set USE_REAL_SERVICES=1 to override. */
+export const localDevOnly = () => process.env.NODE_ENV === "development" && process.env.USE_REAL_SERVICES !== "1";
+
 // One instance per process, even when Next bundles this module into several routes.
 const G = globalThis as unknown as { __glowleafDb?: Promise<Db> };
 
 export function getDb(): Promise<Db> {
   if (!G.__glowleafDb) {
-    G.__glowleafDb = (process.env.DATABASE_URL ? pgDb(process.env.DATABASE_URL) : liteDb(process.env.PGLITE_DIR ?? path.join(os.tmpdir(), "glowleaf-creator-desk-pglite"))).catch((e) => {
+    G.__glowleafDb = (process.env.DATABASE_URL && !localDevOnly() ? pgDb(process.env.DATABASE_URL) : liteDb(process.env.PGLITE_DIR ?? path.join(os.tmpdir(), "glowleaf-creator-desk-pglite"))).catch((e) => {
       G.__glowleafDb = undefined;
       throw e;
     });

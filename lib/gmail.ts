@@ -3,7 +3,7 @@ import { BRAND } from "./config";
 // Gmail API over plain fetch: send in a thread, list new inbox mail, read one message.
 // Scope: gmail.modify (send + read + mark read). The desk mailbox is the only one used.
 
-export const gmailConfigured = () => !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && process.env.GOOGLE_REFRESH_TOKEN && process.env.DESK_EMAIL);
+export const gmailConfigured = () => !(process.env.NODE_ENV === "development" && process.env.USE_REAL_SERVICES !== "1") && !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && process.env.GOOGLE_REFRESH_TOKEN && process.env.DESK_EMAIL);
 export const deskEmail = () => (process.env.DESK_EMAIL ?? "").trim().toLowerCase();
 
 let cached: { token: string; until: number } | null = null;
