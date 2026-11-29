@@ -46,6 +46,16 @@ async function main() {
   }
 
   // Model
+  if (env("AZURE_OPENAI_API_KEY")) {
+    if (!env("AZURE_OPENAI_ENDPOINT")) bad("Azure key set but AZURE_OPENAI_ENDPOINT is empty (ask Mesa for the endpoint URL)");
+    else if (!env("AZURE_OPENAI_DEPLOYMENT")) bad("Azure key set but AZURE_OPENAI_DEPLOYMENT is empty (ask Mesa for the deployment name)");
+    else {
+      const { readByAI } = await import("../lib/reader");
+      const s = { deliverables: "1 Reel", post_deadline: "2026-12-15", current_offer: 10000 } as never;
+      const r = await readByAI("Yes, happy to do it!", s, "Fee: ₹10,000");
+      r.ok ? ok(`Azure OpenAI works (${r.model}, ${r.ms} ms, read "Yes, happy to do it!" as ${r.reading?.intent})`) : bad(`Azure OpenAI: ${r.error}`);
+    }
+  }
   if (env("GEMINI_API_KEY")) {
     const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=100", { headers: { "x-goog-api-key": env("GEMINI_API_KEY") } });
     const j = await r.json();
@@ -58,7 +68,7 @@ async function main() {
   } else if (env("OPENROUTER_API_KEY")) {
     const r = await fetch("https://openrouter.ai/api/v1/key", { headers: { Authorization: `Bearer ${env("OPENROUTER_API_KEY")}` } });
     r.ok ? ok("OpenRouter key works") : bad(`OpenRouter key refused (HTTP ${r.status})`);
-  } else bad("No model key (GEMINI_API_KEY or OPENROUTER_API_KEY): the rules-only reader will be used");
+  } else if (!env("AZURE_OPENAI_API_KEY")) bad("No model key: the rules-only reader will be used");
 
   env("CRON_SECRET").length >= 24 ? ok("CRON_SECRET set") : bad("CRON_SECRET missing or short");
 }

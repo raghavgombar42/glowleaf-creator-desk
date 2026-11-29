@@ -1,3 +1,5 @@
+import os from "node:os";
+import path from "node:path";
 import postgres from "postgres";
 
 // One tiny interface over two engines: Supabase Postgres in production (DATABASE_URL set),
@@ -128,10 +130,12 @@ create table if not exists events (
 create index if not exists events_run on events(run_id, at);
 
 create table if not exists suppressions (
-  email_norm text primary key,
+  email_norm text not null,
+  scope text not null,
   created_at timestamptz not null default now(),
   invitation_id uuid,
-  note text
+  note text,
+  primary key (email_norm, scope)
 );
 
 create table if not exists leases (
@@ -152,7 +156,7 @@ const G = globalThis as unknown as { __glowleafDb?: Promise<Db> };
 
 export function getDb(): Promise<Db> {
   if (!G.__glowleafDb) {
-    G.__glowleafDb = (process.env.DATABASE_URL ? pgDb(process.env.DATABASE_URL) : liteDb(process.env.PGLITE_DIR ?? ".data/pglite")).catch((e) => {
+    G.__glowleafDb = (process.env.DATABASE_URL ? pgDb(process.env.DATABASE_URL) : liteDb(process.env.PGLITE_DIR ?? path.join(os.tmpdir(), "glowleaf-creator-desk-pglite"))).catch((e) => {
       G.__glowleafDb = undefined;
       throw e;
     });

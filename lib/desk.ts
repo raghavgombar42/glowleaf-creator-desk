@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { LIMITS, TIMING, type FinalStatus } from "./config";
+import { LIMITS, TIMING, suppressionScope, type FinalStatus } from "./config";
 import type { Db, Row } from "./db";
 import { onDeliveryFailure, onHardStop, onReply, onTimer, summaryLine, type Decision, type EmailKind, type InvState } from "./engine";
 import { emailOf, isBounce, normEmail, type MailIn } from "./gmail";
@@ -109,7 +109,7 @@ export async function createRun(ctx: Ctx, v: ValidationResult, fileName: string,
         [mode, fileName.slice(0, 200), fileHash, new Date(now.getTime() + TIMING.hardStopMin * MIN), JSON.stringify(v.warnings), now],
       );
       const byId = new Map(v.creators.map((c) => [c.creator_id, c]));
-      const suppressedRows = await t.q(`select email_norm from suppressions`);
+      const suppressedRows = suppressionScope() === "global" ? await t.q(`select distinct email_norm from suppressions`) : [];
       const suppressed = new Set(suppressedRows.map((r) => r.email_norm as string));
       const blocked: string[] = [];
       let seq = 0;
@@ -195,7 +195,7 @@ export async function sendQueued(ctx: Ctx, opts: SendOpts = {}): Promise<{ sent:
     const inv = msg.invitation_id ? (await db.q(`select * from invitations where id = $1`, [msg.invitation_id]))[0] : null;
     const toCreator = !!inv && msg.to_addr === inv.creator_email && msg.kind !== "escalation";
     if (toCreator) {
-      const sup = await db.q(`select 1 from suppressions where email_norm = $1`, [String(inv.creator_email).toLowerCase()]);
+      const sup = await db.q(`select 1 from suppressions where email_norm = $1 and ($2 or scope = $3) limit 1`, [String(inv.creator_email).toLowerCase(), suppressionScope() === "global", String(inv.run_id)]);
       if (sup.length) {
         await db.q(`update messages set status = 'failed', last_error = 'creator opted out; not sent' where id = $1`, [msg.id]);
         continue;
@@ -265,14 +265,15 @@ async function apply(ctx: Ctx, run: Row, invRow: Row, d: Decision, idem: string,
         await enqueue(t, run, inv, e.kind, e.to, data, idem, now, e.to === "creator" ? extra.inReplyTo : null);
       } else if (e.type === "suppress") {
         const email = String(inv.creator_email).toLowerCase();
-        await t.q(`insert into suppressions (email_norm, invitation_id, note) values ($1,$2,$3) on conflict (email_norm) do nothing`, [email, inv.id, `Opted out in reply to ${inv.invite_id}`]);
+        const global = suppressionScope() === "global";
+        await t.q(`insert into suppressions (email_norm, scope, invitation_id, note) values ($1,$2,$3,$4) on conflict do nothing`, [email, String(run.id), inv.id, `Opted out in reply to ${inv.invite_id}`]);
         // The same person may have other open invitations: stop those too.
         const others = await t.q(
           `update invitations set phase='closed', status='DECLINED', closed_reason=$2, closed_at=$3, version=version+1
-           where lower(creator_email) = $1 and phase <> 'closed' and id <> $4 returning id, run_id, invite_id`,
-          [email, `Creator asked not to be emailed again (in ${inv.invite_id})`, now, inv.id],
+           where lower(creator_email) = $1 and phase <> 'closed' and id <> $4 and ($5 or run_id = $6) returning id, run_id, invite_id`,
+          [email, `Creator asked not to be emailed again (in ${inv.invite_id})`, now, inv.id, global, run.id],
         );
-        await t.q(`update messages set status='failed', last_error='creator opted out; not sent' where lower(to_addr) = $1 and status = 'queued'`, [email]);
+        await t.q(`update messages set status='failed', last_error='creator opted out; not sent' where lower(to_addr) = $1 and status = 'queued' and ($2 or run_id = $3)`, [email, global, run.id]);
         for (const o of others) await log(t, o.run_id, o.id, "suppressed", `${o.invite_id}: closed as declined because the creator opted out in ${inv.invite_id}.`);
       }
     }

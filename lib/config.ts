@@ -18,12 +18,18 @@ export const LIMITS = {
   maxFileBytes: 2 * 1024 * 1024,
   maxInvitations: 50,
   maxCreators: 500,
-  uploadsPerIpPerHour: num(process.env.UPLOADS_PER_IP_PER_HOUR, 15),
+  uploadsPerIpPerHour: num(process.env.UPLOADS_PER_IP_PER_HOUR, 120),
   emailsPerDay: num(process.env.EMAILS_PER_DAY, 400),
   sendAttempts: 3,
   questionsAnswered: 2,
   replyChars: 4000,
 };
+
+/**
+ * Where a "stop emailing me" applies. "run" (default): every other invitation in the same upload,
+ * so parallel test files that reuse one inbox don't silence each other. "global": every future upload too.
+ */
+export const suppressionScope = (): "run" | "global" => (process.env.SUPPRESSION_SCOPE === "global" ? "global" : "run");
 
 export const MODEL = {
   id: process.env.MODEL_ID || "google/gemini-3.8-flash",

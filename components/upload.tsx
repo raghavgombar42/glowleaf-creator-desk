@@ -1,7 +1,7 @@
 "use client";
 
+import Link from "next/link";
 import { useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import { AlertTriangle, ArrowRight, CheckCircle2, Download, FileSpreadsheet, FlaskConical, Loader2, Mail, UploadCloud, XCircle } from "lucide-react";
 
@@ -17,32 +17,42 @@ export function Upload({ liveReady }: { liveReady: boolean }) {
   const [busy, setBusy] = useState(false);
   const [res, setRes] = useState<Result | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const router = useRouter();
+  const inFlight = useRef<string | null>(null);
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!file) return input.current?.click();
+  // Choosing a file starts the run straight away (the whole file is checked first, and the
+  // same file twice is recognised as a duplicate), so a person or a test script needs one step.
+  async function start(f: File | null) {
+    if (!f) return input.current?.click();
+    const key = `${f.name}:${f.size}:${f.lastModified}:${mode}`;
+    if (inFlight.current === key) return;
+    inFlight.current = key;
     setBusy(true);
     setRes(null);
     const fd = new FormData();
-    fd.append("file", file);
+    fd.append("file", f);
     fd.append("mode", mode);
     try {
       const r = await fetch("/api/upload", { method: "POST", body: fd });
       const j = (await r.json()) as Result;
       setRes(j);
-      if (j.ok) setTimeout(() => router.push(j.dashboard_url), j.status === "accepted" ? 1400 : 1800);
     } catch {
       setRes({ ok: false, status: "error", message: "Couldn't reach the desk. Check your connection and try again. Nothing was sent." });
     } finally {
       setBusy(false);
+      inFlight.current = null;
     }
+  }
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    start(file);
   }
 
   const pick = (f: File | undefined | null) => {
     if (f) {
       setFile(f);
       setRes(null);
+      start(f);
     }
   };
 
@@ -89,6 +99,7 @@ export function Upload({ liveReady }: { liveReady: boolean }) {
           <>
             <UploadCloud className="text-ink-3 group-hover:text-forest transition-colors" size={28} strokeWidth={1.6} />
             <div className="font-medium">Drop the roster here, or click to choose</div>
+            <div className="text-[12px] text-ink-3">Outreach starts as soon as the file passes its checks</div>
             <div className="text-[12px] text-ink-3">Excel .xlsx with two sheets: Creators and Invitations</div>
           </>
         )}
@@ -102,7 +113,7 @@ export function Upload({ liveReady }: { liveReady: boolean }) {
           data-testid="start-outreach"
         >
           {busy ? <Loader2 size={16} className="animate-spin" /> : <ArrowRight size={16} />}
-          {busy ? "Checking the file…" : mode === "live" ? "Check file & start outreach" : "Check file & start simulation"}
+          {busy ? "Checking the file…" : mode === "live" ? "Upload & start outreach" : "Upload & start simulation"}
         </button>
         <a href="/glowleaf-input-template.xlsx" download className="inline-flex items-center gap-1.5 text-[13px] text-ink-2 hover:text-forest">
           <Download size={14} /> Input template
@@ -127,9 +138,23 @@ function Accepted({ r }: { r: Extract<Result, { ok: true }> }) {
         <CheckCircle2 className="text-ok mt-0.5 shrink-0" size={18} />
         <div>
           <div className="font-medium text-ink">{r.status === "duplicate" ? "Already running" : "File accepted"}</div>
-          <div className="text-ink-2 text-[13px]">{r.message} Opening the campaign…</div>
+          <div className="text-ink-2 text-[13px]">{r.message}</div>
         </div>
+        <Link href={r.dashboard_url} className="ml-auto shrink-0 inline-flex items-center gap-1.5 rounded-lg bg-forest text-white h-8 px-3 text-[12.5px] font-medium hover:bg-forest-600" data-testid="open-campaign">
+          Open campaign <ArrowRight size={14} />
+        </Link>
       </div>
+      {!!r.invitations?.length && (
+        <ul className="mt-3 grid gap-1 text-[12.5px] text-ink-2 sm:grid-cols-2">
+          {r.invitations.map((i) => (
+            <li key={i.invite_id} className="flex items-center gap-2">
+              <span className="font-mono text-[11.5px] text-ink-3">{i.invite_id}</span>
+              <span className="truncate">{i.creator}</span>
+              <span className="ml-auto text-[11.5px] text-ink-3">{i.status === "OFFER_SENT" ? "offer sent" : i.status === "SENDING" ? "sending" : i.status.toLowerCase()}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       {!!r.warnings?.length && (
         <ul className="mt-3 space-y-1 text-[12.5px] text-esc">
           {r.warnings.map((w, i) => (

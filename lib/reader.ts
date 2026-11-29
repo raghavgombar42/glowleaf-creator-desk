@@ -171,7 +171,9 @@ const SCHEMA = {
 
 export type AiCall = { ok: boolean; reading: Reading | null; model: string; ms: number; costUsd: number | null; error?: string; raw?: string };
 
-export const aiConfigured = () => !!(process.env.GEMINI_API_KEY || process.env.OPENROUTER_API_KEY);
+export const azureConfigured = () => !!(process.env.AZURE_OPENAI_API_KEY && process.env.AZURE_OPENAI_ENDPOINT);
+export const aiConfigured = () => azureConfigured() || !!(process.env.GEMINI_API_KEY || process.env.OPENROUTER_API_KEY);
+export const aiProvider = () => (azureConfigured() ? "Azure OpenAI (Mesa key)" : process.env.GEMINI_API_KEY ? "Gemini (direct)" : process.env.OPENROUTER_API_KEY ? "Gemini via OpenRouter" : "none");
 
 export async function readByAI(text: string, s: InvState, lastWeSaid: string): Promise<AiCall> {
   const t0 = Date.now();
@@ -184,6 +186,7 @@ export async function readByAI(text: string, s: InvState, lastWeSaid: string): P
 <reply>
 ${text}
 </reply>`;
+  if (azureConfigured()) return readByAzure(user, text, s, t0);
   if (process.env.GEMINI_API_KEY) return readByGemini(user, text, s, t0);
   try {
     const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
@@ -210,6 +213,48 @@ ${text}
     return { ok: true, reading, model: j?.model ?? MODEL.id, ms: Date.now() - t0, costUsd: typeof j?.usage?.cost === "number" ? j.usage.cost : null, raw: content.slice(0, 2000) };
   } catch (e) {
     return { ok: false, reading: null, model: MODEL.id, ms: Date.now() - t0, costUsd: null, error: (e as Error).message.slice(0, 300) };
+  }
+}
+
+/**
+ * Azure OpenAI (the key Mesa provides). Needs AZURE_OPENAI_ENDPOINT (https://<resource>.openai.azure.com
+ * or .cognitiveservices.azure.com) and AZURE_OPENAI_DEPLOYMENT (the deployment name). Same prompt, same checks.
+ */
+async function readByAzure(user: string, text: string, s: InvState, t0: number): Promise<AiCall> {
+  const base = String(process.env.AZURE_OPENAI_ENDPOINT).trim().replace(/\/+$/, "");
+  const dep = (process.env.AZURE_OPENAI_DEPLOYMENT ?? "").trim();
+  const ver = (process.env.AZURE_OPENAI_API_VERSION ?? "2024-10-21").trim();
+  const url = dep
+    ? `${base}/openai/deployments/${encodeURIComponent(dep)}/chat/completions?api-version=${ver}`
+    : `${base}/openai/v1/chat/completions`;
+  const model = dep || process.env.MODEL_ID || "azure";
+  const body: Record<string, unknown> = {
+    ...(dep ? {} : { model }),
+    response_format: { type: "json_object" },
+    messages: [
+      { role: "system", content: `${SYSTEM}
+
+Return one JSON object matching this schema exactly:
+${JSON.stringify(SCHEMA)}` },
+      { role: "user", content: user },
+    ],
+  };
+  const call = async (b: Record<string, unknown>) =>
+    fetch(url, { method: "POST", signal: AbortSignal.timeout(MODEL.timeoutMs), headers: { "api-key": String(process.env.AZURE_OPENAI_API_KEY).trim(), "Content-Type": "application/json" }, body: JSON.stringify(b) });
+  try {
+    let res = await call({ ...body, temperature: 0 });
+    let j = await res.json().catch(() => ({}));
+    // Some newer models reject temperature: retry once without it.
+    if (res.status === 400 && /temperature/i.test(JSON.stringify(j))) {
+      res = await call(body);
+      j = await res.json().catch(() => ({}));
+    }
+    if (!res.ok) return { ok: false, reading: null, model, ms: Date.now() - t0, costUsd: null, error: `model HTTP ${res.status}: ${j?.error?.message ?? j?.error?.code ?? ""}`.slice(0, 300) };
+    const content: string = j?.choices?.[0]?.message?.content ?? "";
+    const parsed = JSON.parse(content.replace(/^```(json)?|```$/g, "").trim());
+    return { ok: true, reading: checkAI(parsed, text, s), model: j?.model ?? model, ms: Date.now() - t0, costUsd: null, raw: content.slice(0, 2000) };
+  } catch (e) {
+    return { ok: false, reading: null, model, ms: Date.now() - t0, costUsd: null, error: (e as Error).message.slice(0, 300) };
   }
 }
 

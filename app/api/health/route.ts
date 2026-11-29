@@ -1,4 +1,4 @@
-import { aiConfigured } from "@/lib/reader";
+import { aiConfigured, aiProvider } from "@/lib/reader";
 import { TIMING } from "@/lib/config";
 import { db, gmailHealth, json } from "@/lib/server";
 
@@ -27,7 +27,7 @@ export async function GET() {
   const g = await gmailHealth();
   out.email = g.status;
   if (g.status !== "connected") ok = false;
-  out.reply_reader = aiConfigured() ? (process.env.GEMINI_API_KEY ? "AI (Gemini, direct)" : "AI (Gemini via OpenRouter)") + " with rules fallback" : "rules only";
+  out.reply_reader = aiConfigured() ? `AI (${aiProvider()}) with rules fallback` : "rules only";
   out.timings_min = TIMING;
   return json({ ok, ...out }, ok ? 200 : 503);
 }

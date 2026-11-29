@@ -177,7 +177,20 @@ describe("escalations", () => {
 });
 
 describe("opt-out", () => {
-  it("D11 'stop emailing me' → DECLINED, zero further email, and blocked in a later upload", async () => {
+  it("D11a opt-out stays inside its upload: a different file later (e.g. another test case) emails the inbox normally", async () => {
+    await upload("official-template.xlsx");
+    mail.reply("riya.kapoor@example.com", "Please stop emailing me.");
+    later(1); await tick(ctx);
+    expect((await inv("INV-001")).status).toBe("DECLINED");
+    const n = mail.to("riya.kapoor@example.com").length;
+    later(5);
+    await upload("valid-multi.xlsx");
+    expect(mail.to("riya.kapoor@example.com").length).toBe(n + 2); // INV-001 and INV-006 in the new file
+  });
+
+  it("D11 'stop emailing me' → DECLINED, zero further email, and (SUPPRESSION_SCOPE=global) blocked in a later upload", async () => {
+    process.env.SUPPRESSION_SCOPE = "global";
+    try {
     await upload("official-template.xlsx");
     mail.reply("riya.kapoor@example.com", "Please stop emailing me.");
     later(1); await tick(ctx);
@@ -189,6 +202,7 @@ describe("opt-out", () => {
     const { out } = await upload("valid-multi.xlsx");
     expect(out.kind).toBe("created");
     expect(mail.to("riya.kapoor@example.com")).toHaveLength(n);
+    } finally { delete process.env.SUPPRESSION_SCOPE; }
   });
 
   it("D12 opting out on one invitation also stops their other open invitation in the same file", async () => {
