@@ -13,7 +13,7 @@ async function main() {
   else {
     const url = env("DATABASE_URL");
     if (/\[YOUR-PASSWORD\]/.test(url)) bad("DATABASE_URL still contains [YOUR-PASSWORD]");
-    else if (!/:5432\//.test(url)) bad("DATABASE_URL should be the Session pooler string (port 5432)");
+    else if (!/:(5432|6543)\//.test(url)) bad("DATABASE_URL should be a Supabase pooler string (port 5432 or 6543)");
     try {
       const sql = postgres(url, { max: 1, connect_timeout: 10, prepare: false });
       const [r] = await sql`select current_database() as db, version() as v`;

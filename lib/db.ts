@@ -179,8 +179,17 @@ export async function ensureSchema(db: Db) {
   await db.q(SCHEMA);
 }
 
+/** On Vercel every function instance opens its own connections, and Supabase's session
+ *  pooler (port 5432) allows only 15 clients in total. The transaction pooler (same host,
+ *  port 6543) is built for serverless, so use it there. Nothing here needs session state:
+ *  the clock lease is a row, not an advisory lock, and prepared statements are off. */
+export function serverlessUrl(url: string, onVercel = !!process.env.VERCEL): string {
+  const u = url.trim();
+  return onVercel ? u.replace(/(pooler\.supabase\.com):5432\//, "$1:6543/") : u;
+}
+
 async function pgDb(url: string): Promise<Db> {
-  const sql = postgres(url.trim(), { max: 3, idle_timeout: 10, connect_timeout: 10, prepare: false, onnotice: () => {} });
+  const sql = postgres(serverlessUrl(url), { max: 2, idle_timeout: 5, max_lifetime: 60 * 5, connect_timeout: 10, prepare: false, onnotice: () => {} });
   const wrap = (s: postgres.Sql | postgres.TransactionSql, inTx: boolean): Db => ({
     q: async (text, params = []) => (await s.unsafe(text, params as any[])) as any,
     tx: async (fn) => {
