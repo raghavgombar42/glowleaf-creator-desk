@@ -31,9 +31,73 @@ export default async function Overview() {
     { label: "AI reader", ok: aiConfigured() },
   ];
 
+  // While campaigns are running, progress comes first and the explanation shrinks to one line.
+  const compact = active.length > 0;
+  const recent = (
+    <Card data-reveal>
+      <CardHead
+        title={compact ? "Campaigns" : "Recent campaigns"}
+        hint={compact ? `${active.length} running now · progress updates every few seconds on each campaign page` : undefined}
+        right={<Link href="/campaigns" className="text-[12.5px] text-forest hover:underline">All campaigns</Link>}
+      />
+      {runs.length === 0 ? (
+        <Empty title="No campaigns yet">Upload a roster above. Use Simulation to try it without sending any email.</Empty>
+      ) : (
+        <ul className="divide-y divide-line border-t border-line">
+          {runs.map((r) => (
+            <li key={r.id}>
+              <Link href={`/runs/${r.id}`} className="grid gap-2 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_120px] items-center px-5 py-3.5 hover:bg-ivory/70 transition-colors">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium truncate">{r.campaigns.join(", ") || r.file_name}</span>
+                    <ModeBadge mode={r.mode} />
+                  </div>
+                  <div className="text-[12.5px] text-ink-3 truncate">{r.file_name} · started {ago(r.created_at)}</div>
+                </div>
+                <div className="space-y-1.5">
+                  <OutcomeBar counts={r.counts} total={r.total} />
+                  <div className="text-[12px] text-ink-3 tabular">{r.total - r.counts.OPEN}/{r.total} accounted for · {rupees(r.committed)} committed</div>
+                </div>
+                <div className="sm:text-right">
+                  {r.status === "done" ? (
+                    <span className="text-[12.5px] text-ok font-medium">Summary sent</span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 text-[12.5px] text-live font-medium"><span className="size-1.5 rounded-full bg-live live-dot" />In progress</span>
+                  )}
+                </div>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      {runs.length > 0 && (
+        <div className="px-5 py-3 border-t border-line">
+          <Legend counts={runs.reduce((acc, r) => { for (const k of Object.keys(r.counts)) acc[k] = (acc[k] ?? 0) + r.counts[k as keyof typeof r.counts]; return acc; }, {} as Record<string, number>)} />
+        </div>
+      )}
+    </Card>
+  );
+
   return (
     <Page>
       <Reveal className="space-y-5">
+        {compact ? (
+          <section className="hero relative overflow-hidden rounded-[16px] text-ivory" data-reveal>
+            <div className="hero-grain" />
+            <div className="relative flex flex-wrap items-center gap-x-5 gap-y-2 px-5 py-3.5 sm:px-6">
+              <span className="font-display text-[22px] leading-none">Every creator, accounted for within two hours.</span>
+              <span className="flex flex-wrap items-center gap-2 text-[11.5px] sm:ml-auto">
+                {system.map((s) => (
+                  <span key={s.label} className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.08] px-2.5 h-6 text-white/80">
+                    <span className={`size-1.5 rounded-full ${s.ok ? "bg-[#8fd1a8] live-dot" : "bg-[#e9b36a]"}`} />
+                    {s.label}
+                  </span>
+                ))}
+                <Link href="/how-it-works" className="inline-flex items-center h-6 px-2.5 rounded-full border border-white/15 text-white/80 hover:text-ivory">How it works</Link>
+              </span>
+            </div>
+          </section>
+        ) : (
         <section className="hero relative overflow-hidden rounded-[20px] text-ivory" data-reveal>
           <div className="hero-glow -top-40 right-[-120px]" />
           <div className="hero-grain" />
@@ -77,6 +141,9 @@ export default async function Overview() {
             </div>
           </div>
         </section>
+        )}
+
+        {compact && recent}
 
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]" data-reveal>
           <Spotlight className="rounded-[var(--radius-card)]">
@@ -122,44 +189,7 @@ export default async function Overview() {
           </div>
         </div>
 
-        <Card data-reveal>
-          <CardHead title="Recent campaigns" right={<Link href="/campaigns" className="text-[12.5px] text-forest hover:underline">All campaigns</Link>} />
-          {runs.length === 0 ? (
-            <Empty title="No campaigns yet">Upload a roster above. Use Simulation to try it without sending any email.</Empty>
-          ) : (
-            <ul className="divide-y divide-line border-t border-line">
-              {runs.map((r) => (
-                <li key={r.id}>
-                  <Link href={`/runs/${r.id}`} className="grid gap-2 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_120px] items-center px-5 py-3.5 hover:bg-ivory/70 transition-colors">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium truncate">{r.campaigns.join(", ") || r.file_name}</span>
-                        <ModeBadge mode={r.mode} />
-                      </div>
-                      <div className="text-[12.5px] text-ink-3 truncate">{r.file_name} · started {ago(r.created_at)}</div>
-                    </div>
-                    <div className="space-y-1.5">
-                      <OutcomeBar counts={r.counts} total={r.total} />
-                      <div className="text-[12px] text-ink-3 tabular">{r.total - r.counts.OPEN}/{r.total} accounted for · {rupees(r.committed)} committed</div>
-                    </div>
-                    <div className="sm:text-right">
-                      {r.status === "done" ? (
-                        <span className="text-[12.5px] text-ok font-medium">Summary sent</span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 text-[12.5px] text-live font-medium"><span className="size-1.5 rounded-full bg-live live-dot" />In progress</span>
-                      )}
-                    </div>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-          {runs.length > 0 && (
-            <div className="px-5 py-3 border-t border-line">
-              <Legend counts={runs.reduce((acc, r) => { for (const k of Object.keys(r.counts)) acc[k] = (acc[k] ?? 0) + r.counts[k as keyof typeof r.counts]; return acc; }, {} as Record<string, number>)} />
-            </div>
-          )}
-        </Card>
+        {!compact && recent}
       </Reveal>
     </Page>
   );

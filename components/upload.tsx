@@ -74,10 +74,14 @@ export function Upload({ liveReady }: { liveReady: boolean }) {
           </button>
         ))}
       </div>
-      <p className="text-[12.5px] text-ink-3 -mt-2">
+      <p
+        className={`-mt-1 flex items-start gap-2 rounded-lg border px-3 py-2 text-[12.5px] ${mode === "live" ? "border-sage-100 bg-forest-50 text-forest" : "border-[#e2d9ee] bg-[#f6f2fa] text-[#5b4a7a]"}`}
+        data-testid="mode-note"
+      >
+        {mode === "live" ? <Mail size={14} className="mt-0.5 shrink-0" /> : <FlaskConical size={14} className="mt-0.5 shrink-0" />}
         {mode === "live"
-          ? "Real emails go to the creators in the file. Replies are read automatically; you hear back once."
-          : "Nothing is emailed. You type the creators' replies and can fast-forward the clock. For demos and practice."}
+          ? "Live: real emails go to every creator address in the file. Replies are read automatically and the Brand Manager hears back once."
+          : "Simulation: nothing is emailed. You type the creators' replies and can fast-forward the clock. Kept separate from live campaigns."}
       </p>
 
       <label

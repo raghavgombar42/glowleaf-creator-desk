@@ -13,7 +13,8 @@ type Inv = {
   clarification_used: boolean; last_sent_at: string | null; last_reply_at: string | null; closed_at: string | null;
 };
 type Msg = { id: string; invite_id: string | null; direction: "in" | "out"; kind: string; to: string; from: string; audience: string; subject: string; body: string; status: string; attempts: number; error: string | null; at: string | null };
-type Ev = { at: string | null; type: string; message: string; invite_id: string | null };
+type Reading = { intent: string; fee: number | null; commitment: string; out_of_scope: { kind: string; quote: string }[]; questions: string[]; confidence: number; source: "ai" | "rules"; note?: string };
+type Ev = { at: string | null; type: string; message: string; invite_id: string | null; detail?: { reading?: Reading | null; status?: string | null; fee?: number | null; model?: string; ok?: boolean; ms?: number } | null };
 type Detail = {
   run: { id: string; created_at: string; mode: "live" | "simulation"; file_name: string; status: "running" | "done"; hard_stop_at: string; finished_at: string | null; sim_offset_min: number; campaigns: string[]; total: number; counts: Record<string, number>; committed: number };
   warnings: { message: string }[];
@@ -147,7 +148,7 @@ export function RunView({ initial, timing, openInvite }: { initial: Detail; timi
       </div>
 
       <AnimatePresence>
-        {current && <Drawer key={current.invite_id} inv={current} d={d} sim={sim && running} onClose={() => setOpen(null)} onChange={refresh} />}
+        {current && <Drawer key={current.invite_id} inv={current} d={d} sim={sim && running} next={nextStep(current, timing, vnow, new Date(d.run.hard_stop_at).getTime())} onClose={() => setOpen(null)} onChange={refresh} />}
       </AnimatePresence>
     </Page>
   );
@@ -409,9 +410,25 @@ function Timeline({ events, now }: { events: Ev[]; now: number }) {
 const dot = (t: string) =>
   t === "closed" ? "bg-ok" : t.includes("fail") || t === "bounce" || t === "unmatched" || t === "inbox_error" ? "bg-no" : t === "ai_call" ? "bg-sage" : t === "suppressed" ? "bg-quiet" : "bg-live";
 
-function Drawer({ inv, d, sim, onClose, onChange }: { inv: Inv; d: Detail; sim: boolean; onClose: () => void; onChange: () => void }) {
+function Drawer({ inv, d, sim, next, onClose, onChange }: { inv: Inv; d: Detail; sim: boolean; next: string; onClose: () => void; onChange: () => void }) {
   const msgs = d.messages.filter((m) => m.invite_id === inv.invite_id);
   const evs = d.events.filter((e) => e.invite_id === inv.invite_id && e.type !== "ai_call");
+  // Pair each creator reply with what was recorded about it: the k-th reply ↔ the k-th decision that
+  // carries a reading, and the k-th AI call. All from the event log; nothing is inferred.
+  const chron = [...d.events].filter((e) => e.invite_id === inv.invite_id).reverse();
+  const readings = chron.filter((e) => (e.type === "decision" || e.type === "closed") && e.detail?.reading);
+  const aiCalls = chron.filter((e) => e.type === "ai_call");
+  // Clock-driven closes (no response, hard stop, undeliverable) come last; reminders already show as emails.
+  const timerSteps = chron.filter((e) => e.type === "closed" && !e.detail?.reading);
+  let k = 0;
+  const trace = msgs.map((m) => {
+    if (m.direction !== "in") return { m };
+    const i = k++;
+    return { m, decision: readings[i] ?? null, ai: aiCalls.length === readings.length ? aiCalls[i] ?? null : null };
+  });
+  // The highest fee the creator named: the far end of the negotiation.
+  const named = readings.map((e) => e.detail?.reading?.fee).filter((f): f is number => typeof f === "number");
+  const asked = named.length ? Math.max(...named) : null;
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", k);
@@ -438,46 +455,160 @@ function Drawer({ inv, d, sim, onClose, onChange }: { inv: Inv; d: Detail; sim: 
             <StatusBadge status={inv.status} stage={inv.stage} />
             {inv.reason && <span className="text-[12.5px] text-ink-2">{inv.reason}</span>}
           </div>
+
+          <FeeRange std={inv.standard_fee} max={inv.max_fee} offer={inv.status ? null : inv.current_offer} agreed={inv.status === "CONFIRMED" ? inv.agreed_fee : null} asked={asked} />
+
           <dl className="grid grid-cols-3 gap-2 text-[12.5px]">
-            <Fact k="Standard fee" v={rupees(inv.standard_fee)} />
-            <Fact k="Approved max" v={rupees(inv.max_fee)} note="never shown to the creator" />
-            <Fact k={inv.status === "CONFIRMED" ? "Agreed" : "On the table"} v={rupees(inv.status === "CONFIRMED" ? inv.agreed_fee : inv.current_offer)} strong />
             <Fact k="Deliverables" v={inv.deliverables} wide />
             <Fact k="Post by" v={inv.post_deadline} />
           </dl>
 
           <section>
-            <h3 className="text-[12px] uppercase tracking-[0.08em] text-ink-3 mb-2">Conversation</h3>
-            <div className="space-y-2.5">
-              {msgs.length === 0 && <div className="text-ink-3 text-[13px]">No emails yet.</div>}
-              {msgs.map((m) => (
-                <div key={m.id} className={`rounded-xl border p-3 ${m.direction === "in" ? "bg-live-bg/50 border-[#d6e3ec] mr-8" : m.audience === "manager" ? "bg-esc-bg/50 border-[#f0dcc0] ml-8" : "bg-ivory border-line ml-8"}`}>
-                  <div className="flex items-center gap-2 text-[11.5px] text-ink-3 mb-1">
-                    <span className="font-medium text-ink-2">{m.direction === "in" ? "Creator" : m.audience === "manager" ? "To Brand Manager" : "Desk"}</span>
-                    <span>{KIND_LABEL[m.kind] ?? m.kind}</span>
-                    <span className="ml-auto">{m.status === "queued" ? "sending…" : m.status === "failed" ? "not sent" : istTime(m.at)}</span>
-                  </div>
-                  <div className="text-[11.5px] text-ink-3 mb-1 font-mono truncate">{m.subject}</div>
-                  <div className="text-[13px] whitespace-pre-wrap text-ink">{m.body.replace(/\n—\nIf you'd prefer[\s\S]*$/, "")}</div>
-                </div>
-              ))}
+            <div className="flex items-baseline justify-between mb-2">
+              <h3 className="text-[12px] uppercase tracking-[0.08em] text-ink-3">Negotiation trace</h3>
+              <span className="text-[11px] text-ink-3">AI reads · code decides</span>
             </div>
+            {trace.length === 0 && <div className="text-ink-3 text-[13px]">No emails yet.</div>}
+            <ol className="relative space-y-3 before:absolute before:left-[11px] before:top-2 before:bottom-2 before:w-px before:bg-line">
+              {trace.map(({ m, decision, ai }) => (
+                <li key={m.id} className="relative pl-8">
+                  <span className={`absolute left-[6px] top-3 size-[11px] rounded-full ring-4 ring-paper ${m.direction === "in" ? "bg-live" : m.audience === "manager" ? "bg-esc" : m.kind === "confirmation" ? "bg-ok" : "bg-forest"}`} />
+                  <div className={`rounded-xl border p-3 ${m.direction === "in" ? "bg-live-bg/40 border-[#d6e3ec]" : m.audience === "manager" ? "bg-esc-bg/40 border-[#f0dcc0]" : "bg-paper border-line"}`}>
+                    <div className="flex items-center gap-2 text-[11.5px] text-ink-3 mb-1">
+                      <span className="font-medium text-ink-2">{m.direction === "in" ? "Creator replied" : m.audience === "manager" ? "To Brand Manager" : `Desk · ${KIND_LABEL[m.kind] ?? m.kind}`}</span>
+                      <span className="ml-auto tabular">{m.status === "queued" ? "sending…" : m.status === "failed" ? "not sent" : istTime(m.at)}</span>
+                    </div>
+                    {m.direction === "in" ? (
+                      <div className="text-[13px] whitespace-pre-wrap text-ink">{m.body}</div>
+                    ) : (
+                      <details className="group">
+                        <summary className="cursor-pointer list-none text-[13px] text-ink">
+                          {keyLine(m.body)} <span className="text-[11.5px] text-ink-3 group-open:hidden">· show email</span>
+                        </summary>
+                        <div className="mt-2 text-[12.5px] whitespace-pre-wrap text-ink-2 border-t border-line pt-2">{m.body.replace(/\n—\nIf you'd prefer[\s\S]*$/, "")}</div>
+                      </details>
+                    )}
+                  </div>
+                  {decision?.detail?.reading && <ReadingCard r={decision.detail.reading} why={decision.message.replace(`${inv.invite_id}: `, "")} model={ai?.detail?.ok ? ai.detail.model ?? null : null} max={inv.max_fee} />}
+                </li>
+              ))}
+              {timerSteps.map((e, k) => (
+                <li key={`t${k}`} className="relative pl-8">
+                  <span className="absolute left-[7px] top-1.5 size-[9px] rounded-full ring-4 ring-paper bg-quiet" />
+                  <div className="text-[12.5px] text-ink-2"><span className="text-ink-3 tabular mr-1.5">{istTime(e.at)}</span>Clock: {e.message.replace(`${inv.invite_id}: `, "")}</div>
+                </li>
+              ))}
+            </ol>
           </section>
+
+          <div className={`rounded-xl border px-4 py-3 text-[13px] ${inv.status ? "border-line bg-ivory/60" : "border-sage-100 bg-forest-50/60"}`}>
+            {inv.status ? (
+              <><span className="text-ink-3">Final status: </span><span className="font-medium">{inv.status}</span>{inv.status === "CONFIRMED" && <> at <span className="font-medium tabular">{rupees(inv.agreed_fee)}</span></>}{inv.reason && <span className="text-ink-2"> · {inv.reason}</span>}</>
+            ) : (
+              <><span className="text-ink-3">Next scheduled step: </span><span className="font-medium">{next}</span></>
+            )}
+          </div>
 
           {sim && !inv.status && <Composer runId={d.run.id} inviteId={inv.invite_id} onSent={onChange} />}
 
-          <section>
-            <h3 className="text-[12px] uppercase tracking-[0.08em] text-ink-3 mb-2">Decisions</h3>
-            <ul className="space-y-1.5 text-[12.5px] text-ink-2">
-              {evs.length === 0 && <li className="text-ink-3">None yet.</li>}
-              {[...evs].reverse().map((e, k) => (
-                <li key={k} className="flex gap-2"><span className="text-ink-3 tabular w-14 shrink-0">{istTime(e.at)}</span><span>{e.message.replace(`${inv.invite_id}: `, "")}</span></li>
-              ))}
-            </ul>
-          </section>
+          {evs.length > 0 && (
+            <details className="text-[12.5px] text-ink-2">
+              <summary className="cursor-pointer text-ink-3 hover:text-ink-2">Full event log ({evs.length})</summary>
+              <ul className="mt-2 space-y-1.5">
+                {[...evs].reverse().map((e, k) => (
+                  <li key={k} className="flex gap-2"><span className="text-ink-3 tabular w-14 shrink-0">{istTime(e.at)}</span><span>{e.message.replace(`${inv.invite_id}: `, "")}</span></li>
+                ))}
+              </ul>
+            </details>
+          )}
         </div>
       </motion.aside>
     </>
+  );
+}
+
+/** The line of one of our emails that carries its point: the fee if there is one, else the first sentence. */
+function keyLine(body: string): string {
+  const lines = body.split("\n").map((l) => l.trim()).filter((l) => l && !/^(hi|hello|dear)\b/i.test(l));
+  const money = lines.find((l) => /₹/.test(l) && !/^(warm regards|glowleaf)/i.test(l));
+  return (money ?? lines[0] ?? "").slice(0, 140);
+}
+
+const INTENT_LABEL: Record<string, string> = {
+  accept: "Yes to the fee on the table",
+  counter: "Asked for a different fee",
+  decline: "No",
+  question: "Asked a question",
+  unclear: "Unclear",
+  opt_out: "Asked not to be emailed",
+};
+const OOS_TEXT: Record<string, string> = {
+  exclusivity: "exclusivity", usage_rights: "ad-usage rights", advance_payment: "advance payment",
+  deadline_change: "deadline change", deliverables_change: "deliverables change", other_terms: "other terms",
+};
+
+/** What the reader recorded about one reply, and what the rules then did with it. */
+function ReadingCard({ r, why, model, max }: { r: Reading; why: string; model: string | null; max: number }) {
+  const chips: string[] = [INTENT_LABEL[r.intent] ?? r.intent];
+  if (r.fee) chips.push(`fee named ${rupees(r.fee)}`);
+  if (r.fee && r.commitment !== "none") chips.push(r.commitment === "firm" ? "committed" : "not committed yet");
+  for (const o of r.out_of_scope) chips.push(`asks for ${OOS_TEXT[o.kind] ?? o.kind}`);
+  if (r.questions.length && r.intent !== "question") chips.push(`also asks: ${r.questions.join(", ")}`);
+  return (
+    <div className="mt-1.5 grid gap-1.5 sm:grid-cols-2 text-[12px]">
+      <div className="rounded-lg border border-line bg-paper px-3 py-2">
+        <div className="text-[10.5px] uppercase tracking-[0.08em] text-ink-3 mb-1">
+          {r.source === "ai" ? `AI read it${model ? ` · ${model.replace(/\s*\(after.*\)$/, "")}` : ""}` : "Rules backup read it"}
+        </div>
+        <div className="flex flex-wrap gap-1">
+          {chips.map((c) => <span key={c} className="rounded-md bg-ivory px-1.5 py-0.5 text-ink-2">{c}</span>)}
+        </div>
+        {r.source === "ai" && <div className="mt-1 text-[11px] text-ink-3 tabular">Model confidence {Math.round(r.confidence * 100)}%{r.confidence < 0.6 ? " · below 60%, so not acted on as a yes or a fee" : ""}</div>}
+        {r.note && <div className="mt-1 text-[11px] text-ink-3">{r.note}</div>}
+      </div>
+      <div className="rounded-lg border border-sage-100 bg-forest-50/50 px-3 py-2">
+        <div className="text-[10.5px] uppercase tracking-[0.08em] text-forest mb-1">Rules decided</div>
+        {r.fee !== null && (
+          <div className={`mb-1 tabular ${r.fee <= max ? "text-ok" : "text-esc"}`}>
+            {r.fee <= max ? "✓" : "✕"} {rupees(r.fee)} {r.fee <= max ? "is within" : "is above"} the approved max ({rupees(max)})
+          </div>
+        )}
+        <div className="text-ink-2">{why}</div>
+      </div>
+    </div>
+  );
+}
+
+/** Where the money sits: standard → approved max, with the offer, any agreed fee and the creator's latest ask. */
+function FeeRange({ std, max, offer, agreed, asked }: { std: number; max: number; offer: number | null; agreed: number | null; asked: number | null }) {
+  const hi = Math.max(max, asked ?? 0) * 1.06;
+  const lo = std * 0.94;
+  const x = (v: number) => `${Math.min(100, Math.max(0, ((v - lo) / (hi - lo)) * 100))}%`;
+  const pins = [
+    offer !== null && { v: offer, label: `Offer ${rupees(offer)}`, cls: "bg-forest" },
+    agreed !== null && { v: agreed, label: `Agreed ${rupees(agreed)}`, cls: "bg-ok" },
+    asked !== null && asked !== agreed && asked !== offer && { v: asked, label: `Asked ${rupees(asked)}`, cls: asked > max ? "bg-esc" : "bg-live" },
+  ].filter(Boolean) as { v: number; label: string; cls: string }[];
+  return (
+    <div className="rounded-xl border border-line bg-ivory/50 px-4 pt-3 pb-4">
+      <div className="flex items-baseline justify-between text-[11.5px] text-ink-3">
+        <span>Fee range</span>
+        <span>approved max is for the Brand Manager only; never sent to the creator</span>
+      </div>
+      <div className="relative mt-7 h-2 rounded-full bg-line/70">
+        <div className="absolute inset-y-0 rounded-full bg-sage/60" style={{ left: x(std), width: `calc(${x(max)} - ${x(std)})` }} />
+        {pins.map((p, i) => (
+          <div key={p.label} className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2" style={{ left: x(p.v) }}>
+            <span className={`block size-3 rounded-full ring-2 ring-paper ${p.cls}`} />
+            <span className={`absolute left-1/2 -translate-x-1/2 whitespace-nowrap text-[11px] font-medium text-ink ${i % 2 ? "top-4" : "-top-5"}`}>{p.label}</span>
+          </div>
+        ))}
+      </div>
+      <div className="relative mt-2 h-4 text-[11px] text-ink-3 tabular">
+        <span className="absolute -translate-x-1/2" style={{ left: x(std) }}>std {rupees(std)}</span>
+        <span className="absolute -translate-x-1/2" style={{ left: x(max) }}>max {rupees(max)}</span>
+      </div>
+    </div>
   );
 }
 

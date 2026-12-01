@@ -20,7 +20,9 @@ export function BlurText({ text, className = "", delay = 0, as: Tag = "h1" }: { 
     const ctx = gsap.context(() => {
       gsap.fromTo(words, { opacity: 0, filter: "blur(10px)", y: 14 }, { opacity: 1, filter: "blur(0px)", y: 0, duration: 0.9, ease: "expo.out", stagger: 0.06, delay });
     });
-    return () => ctx.revert();
+    // Safety net: whatever the frame rate (throttled tab, slow device), text is fully visible by 1.6 s.
+    const t = setTimeout(() => gsap.set(words, { opacity: 1, filter: "none", y: 0, overwrite: true }), 1600);
+    return () => { clearTimeout(t); ctx.revert(); };
   }, [text, delay]);
   return (
     <Tag ref={ref as never} className={className} aria-label={text}>
@@ -40,9 +42,10 @@ export function Reveal({ children, className = "", delay = 0.1, stagger = 0.07 }
     if (!ref.current || reduced()) return;
     const items = ref.current.querySelectorAll(":scope [data-reveal]");
     const ctx = gsap.context(() => {
-      gsap.fromTo(items, { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.7, ease: "power3.out", stagger, delay, clearProps: "transform" });
+      gsap.fromTo(items, { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.6, ease: "power3.out", stagger, delay, clearProps: "transform" });
     });
-    return () => ctx.revert();
+    const t = setTimeout(() => gsap.set(items, { opacity: 1, y: 0, clearProps: "transform", overwrite: true }), 1500);
+    return () => { clearTimeout(t); ctx.revert(); };
   }, []);
   return <div ref={ref} className={className}>{children}</div>;
 }
