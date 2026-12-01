@@ -58,14 +58,17 @@ const FIRM = /\b(i('| wi)ll do (it|this|that)?\s*(for|at)|i can do (it|this|that
 const TENTATIVE = /\b(can you|could you|would you|will you|is .{0,20}possible|how about|what about|my (usual |standard |normal )?(rate|fee|charge|price)|i (usually |normally |generally )?charge|i'?d (need|want|prefer|like)|i (need|want|expect)|looking for|ask(ing)? for)\b/i;
 const ACCEPT = /^\s*(yes|yep|yeah|yup|sure|absolutely|definitely|of course|sounds (good|great|perfect)|works for me|that works|deal|done|confirmed|i confirm|happy to|i('| a)?m in|count me in|ok(ay)?|great|perfect|agreed|let'?s do it|i accept|accepted|love to|would love to)\b/i;
 
+/** "Sure, let me think about it" is not a yes. */
+const HEDGE = /\b(think|thinking|check|revert|get back|let me|maybe|not sure|consider|later|tomorrow|discuss|ask my|confirm (later|soon|by))\b/i;
+
 /** Only unmistakable yeses: "ok", "great", "sure" in front of a question are not a commitment. */
 const CLEAR_YES = /^\s*(yes|yep|yeah|absolutely|definitely|count me in|i('| a)?m in|happy to (do it|do this|be part)|i accept|deal|confirmed|i confirm|sounds (good|great|perfect)|would love to|love to)\b/i;
 
 const OOS: [OutOfScopeKind, RegExp][] = [
   ["exclusivity", /\bexclusiv/i],
-  ["usage_rights", /\b(usage rights?|use (my|the|this) (content|video|reel|post)s? (in|for) (ads?|advert)|paid (ads?|media|promotion)|whitelist|boost(ed|ing)? (it|my|the)|ad usage|repurpos|run (it|them) as ads?|content rights)\b/i],
+  ["usage_rights", /\b(usage rights?|ad usage|content rights|whitelist(ing)?|repurpos\w*|use (my|the|this|our) (content|video|reel|post|stories|story)s? (in|for|as) (paid )?(ads?|advert\w*)|(in|for|as) paid (ads?|media)|run (it|them|the (reel|post|video)) as (an? )?ads?|boost(ed|ing)? (it|them|the (reel|post|video)|my (reel|post|video)) (as|with) (an? )?(paid )?ads?)\b/i],
   ["advance_payment", /\b(advance|upfront|up-front|up front|before (i|we) (post|start)|50 ?% (now|first|before))\b/i],
-  ["deadline_change", /\b(extend(ed)? (the )?deadline|extension|more time|push (the )?(deadline|date)|later (date|deadline)|different (date|day)|post (it )?(after|later)|(post|go live|publish|upload)\b[^.?!]{0,25}\b(on|by|after) (the )?\d{1,2}(st|nd|rd|th)?\b)/i],
+  ["deadline_change", /\b(extend(ed)? (the )?deadline|extension|more time|push (the )?(deadline|date)|later (date|deadline)|different (date|day)|post (it )?(after|later)|(post|go live|publish|upload)\b[^.?!]{0,25}\bon (the )?\d{1,2}(st|nd|rd|th)?\b[^.?!]{0,20}\b(instead|rather)\b|(post|go live|publish|upload)\b[^.?!]{0,25}\bafter (the )?\d{1,2}(st|nd|rd|th)?\b)/i],
   ["deliverables_change", /\b(instead of (the |a )?(reel|story|stories|post)|only (do )?(a |one |1 )?(story|stories|post|reel)|fewer|drop (the|one)|swap (the|a))\b/i],
 ];
 
@@ -103,12 +106,12 @@ export function readByRules(text: string, s: Pick<InvState, "deliverables">): Re
     const topics = Q_TOPICS.filter(([, re]) => re.test(t)).map(([q]) => q);
     // "Yes, happy to! What's the deadline?" is a yes. The confirmation restates the deadline and
     // deliverables, so the question is answered too. A conditional yes ("yes, but…") is not.
-    if (CLEAR_YES.test(t) && !conditional && t.length <= 200) return { ...base, intent: "accept", fee: null, commitment: "none", questions: topics, confidence: 0.75 };
+    if (CLEAR_YES.test(t) && !HEDGE.test(t) && !conditional && t.length <= 200) return { ...base, intent: "accept", fee: null, commitment: "none", questions: topics, confidence: 0.75 };
     if (topics.length) return { ...base, intent: "question", fee: null, commitment: "none", questions: topics, confidence: 0.7 };
     if (/\b(better|more|higher|increase|bump)\b/i.test(t)) return { ...base, intent: "counter", fee: null, commitment: "none", confidence: 0.7 };
     return { ...base, intent: "unclear", fee: null, commitment: "none", confidence: 0.6 };
   }
-  if (ACCEPT.test(t) && !conditional && t.length <= 200) return { ...base, intent: "accept", fee: null, commitment: "none", confidence: 0.8 };
+  if (CLEAR_YES.test(t) && !HEDGE.test(t) && !conditional && t.length <= 200) return { ...base, intent: "accept", fee: null, commitment: "none", confidence: 0.8 };
   return { ...base, intent: "unclear", fee: null, commitment: "none", confidence: 0.5 };
 }
 

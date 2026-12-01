@@ -306,15 +306,30 @@ export async function pollInbox(ctx: Ctx): Promise<{ processed: number; unmatche
   if (!transport) return { processed, unmatched };
   const list = await transport.listInbox();
   if (!list.length) return { processed, unmatched };
-  const known = new Set((await db.q(`select gmail_message_id from inbound where gmail_message_id = any($1::text[])`, [list.map((l) => l.id)])).map((r) => r.gmail_message_id));
+  // A message counts as handled once its row is no longer 'processing'. A row stuck in
+  // 'processing' for 5+ minutes (the function died mid-way) is picked up again.
+  const known = new Set(
+    (await db.q(
+      `select gmail_message_id from inbound where gmail_message_id = any($1::text[]) and not (note = 'processing' and received_at < now() - interval '5 minutes')`,
+      [list.map((l) => l.id)],
+    )).map((r) => r.gmail_message_id),
+  );
   const fresh: MailIn[] = [];
   for (const l of list) if (!known.has(l.id)) fresh.push(await transport.getMessage(l.id));
   fresh.sort((a, b) => a.date - b.date);
+  const started = Date.now();
   for (const m of fresh) {
-    const r = await handleInbound(ctx, m, "live");
-    if (r === "unmatched") unmatched++;
-    else processed++;
-    await transport.markRead(m.id);
+    if (Date.now() - started > 150_000) break; // leave the rest to the next beat, well inside the function limit
+    try {
+      const r = await handleInbound(ctx, m, "live");
+      if (r === "unmatched") unmatched++;
+      else processed++;
+      await transport.markRead(m.id);
+    } catch (e) {
+      // Release the claim so the next beat retries this reply; carry on with the others.
+      await db.q(`delete from inbound where gmail_message_id = $1 and note = 'processing'`, [m.id]).catch(() => {});
+      await log(db, null, null, "inbox_error", `Could not process an email from ${m.fromEmail}: ${(e as Error).message}. Will retry.`);
+    }
   }
   return { processed, unmatched };
 }
@@ -357,10 +372,28 @@ async function matchInvitation(db: Db, m: MailIn, mode: "live" | "simulation"): 
   return { inv: null, by: ids.length ? `subject ${ids.join(",")} but no invitation for sender ${m.fromEmail}` : "no thread or invite ID" };
 }
 
-export async function handleInbound(ctx: Ctx, m: MailIn, mode: "live" | "simulation"): Promise<"processed" | "late" | "unmatched" | "duplicate"> {
+type InboundResult = "processed" | "late" | "unmatched" | "duplicate";
+
+export async function handleInbound(ctx: Ctx, m: MailIn, mode: "live" | "simulation"): Promise<InboundResult> {
   const { db } = ctx;
-  const claimed = await db.q(`insert into inbound (gmail_message_id, from_addr, subject) values ($1,$2,$3) on conflict do nothing returning gmail_message_id`, [m.id, m.fromEmail, m.subject.slice(0, 300)]);
+  // Claim the message as 'processing'. A claim left 'processing' for 5+ minutes (the function died
+  // mid-way) can be taken over, so a reply is never lost. Message effects are idempotent (keys).
+  const claimed = await db.q(
+    `insert into inbound (gmail_message_id, from_addr, subject, note) values ($1,$2,$3,'processing')
+     on conflict (gmail_message_id) do update set received_at = now()
+       where inbound.note = 'processing' and inbound.received_at < now() - interval '5 minutes'
+     returning gmail_message_id`,
+    [m.id, m.fromEmail, m.subject.slice(0, 300)],
+  );
   if (!claimed.length) return "duplicate";
+  const r = await handleClaimed(ctx, m, mode);
+  // Done: release the 'processing' marker (paths that set their own note have already replaced it).
+  await db.q(`update inbound set note = null where gmail_message_id = $1 and note = 'processing'`, [m.id]);
+  return r;
+}
+
+async function handleClaimed(ctx: Ctx, m: MailIn, mode: "live" | "simulation"): Promise<InboundResult> {
+  const { db } = ctx;
   // Our own sent email showing up in the inbox (e.g. sent to an alias of the desk): never a reply.
   if (mode === "live" && m.fromEmail === deskEmail()) {
     await db.q(`update inbound set note='desk''s own message' where gmail_message_id=$1`, [m.id]);
@@ -413,9 +446,13 @@ export async function handleInbound(ctx: Ctx, m: MailIn, mode: "live" | "simulat
   if (ai) await log(db, run.id, inv.id, "ai_call", `${inv.invite_id}: reply read by ${ai.model} in ${ai.ms} ms${ai.ok ? "" : ` (failed: ${ai.error})`}.`, { ok: ai.ok, ms: ai.ms, costUsd: ai.costUsd, model: ai.model });
 
   // Fresh row: the AI call took time.
-  const current = (await db.q(`select * from invitations where id = $1`, [inv.id]))[0];
-  const d = onReply(toState(current), reading);
-  await apply(ctx, run, current, d, `in:${m.id}`, { reply: text, inReplyTo: m.rfcId, reading });
+  // A clock beat may have changed the invitation meanwhile (version check). Then re-read and decide
+  // again on the fresh state, so the reply is never silently dropped.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const current = (await db.q(`select * from invitations where id = $1`, [inv.id]))[0];
+    const d = onReply(toState(current), reading);
+    if (await apply(ctx, run, current, d, `in:${m.id}`, { reply: text, inReplyTo: m.rfcId, reading })) break;
+  }
   if (mode === "live") await sendQueued(ctx, { runId: run.id });
   await settleRun(ctx, run.id);
   return late ? "late" : "processed";

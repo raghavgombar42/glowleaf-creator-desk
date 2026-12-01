@@ -125,6 +125,13 @@ export function parseDate(v: string | Date | number | null): string | null {
   const t = Date.parse(s);
   if (!isNaN(t) && /[a-z]/i.test(s)) {
     const d = new Date(t);
+    if (!/\b\d{4}\b/.test(s)) {
+      // "15 Dec" has no year (JavaScript would say 2001): use the next 15 December from today.
+      const now = new Date();
+      let y = now.getFullYear();
+      if (Date.UTC(y, d.getMonth(), d.getDate()) < Date.UTC(y, now.getMonth(), now.getDate())) y += 1;
+      return iso(y, d.getMonth() + 1, d.getDate());
+    }
     return iso(d.getFullYear(), d.getMonth() + 1, d.getDate());
   }
   return null;

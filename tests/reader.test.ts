@@ -114,3 +114,22 @@ describe("sender identity (1 Dec)", () => {
     expect(normEmail("someone@outlook.com")).toBe("someone@outlook.com");
   });
 });
+
+describe("audit fixes (1 Dec)", () => {
+  it("R29 a yes that mentions 'paid promotion' or 'boost' is not a usage-rights request", () => {
+    const st2 = { deliverables: "1 Reel and 2 Stories", current_offer: 10000 } as InvState;
+    const ai = { intent: "accept", fee: null, commitment: "none", out_of_scope: [], questions: [], confidence: 0.95, injection_suspected: false };
+    expect(checkAI(ai, "Yes, happy to do this paid promotion!", st2).out_of_scope).toEqual([]);
+    expect(checkAI(ai, "Yes! I have 200k followers so this will boost the brand a lot. Count me in.", st2).out_of_scope).toEqual([]);
+    expect(checkAI(ai, "Yes, but you can't use my reel in paid ads.", st2).out_of_scope.map((o) => o.kind)).toEqual(["usage_rights"]);
+    expect(checkAI(ai, "Yes, and you may run it as an ad.", st2).out_of_scope.map((o) => o.kind)).toEqual(["usage_rights"]);
+  });
+  it("R30 hedged replies are never a yes in the rules backup", () => {
+    for (const t of ["Sure, let me think about it and get back to you.", "Okay, I'll check with my manager and revert.", "Great, let me check my calendar."])
+      expect(readByRules(t, s).intent).not.toBe("accept");
+  });
+  it("R31 'I'll post by the 15th' agrees with the deadline; 'post on the 22nd instead' changes it", () => {
+    expect(readByRules("Yes, I'll post by the 15th.", s).out_of_scope).toEqual([]);
+    expect(readByRules("Can I post on the 22nd instead?", s).out_of_scope.map((o) => o.kind)).toEqual(["deadline_change"]);
+  });
+});

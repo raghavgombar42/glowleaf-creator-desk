@@ -87,3 +87,11 @@ describe("invalid workbooks: rejected whole, with sheet/row/field", () => {
     expect(r.managerEmails).toEqual(["manager@example.com"]);
   });
 });
+
+describe("dates without a year (1 Dec)", () => {
+  it("V6 '15 Dec' means the next 15 December, never 2001", async () => {
+    const { parseDate } = await import("@/lib/validate");
+    const d = parseDate("15 Dec");
+    expect(d).toMatch(/^20(2[6-9]|3\d)-12-15$/);
+  });
+});
