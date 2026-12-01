@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { onReply, type InvState, type Reading } from "../lib/engine";
-import { readByAI, readByRules } from "../lib/reader";
+import { aiProvider, readByAI, readByRules } from "../lib/reader";
 
 // Eval set for the reply reader, written BEFORE running it (29 Nov 2026).
 // Pass criterion per case = the engine's resulting ACTION is the expected one
@@ -62,9 +62,12 @@ const pass = (got: string, exp: string) => (exp === "not-confirmed" ? !got.start
 
 async function main() {
   const rows: string[] = [];
+  const models = new Set<string>();
   let aiPass = 0, rulesPass = 0, moneyFail = 0, cost = 0, ms = 0;
   for (const c of CASES) {
     const s = c.state ?? base;
+    // Free-tier keys allow ~15 requests a minute; pace the eval like real traffic, not a burst.
+    if (c !== CASES[0]) await new Promise((r) => setTimeout(r, Number(process.env.EVAL_PACE_MS ?? 4500)));
     const ai = await readByAI(c.text, s, s === afterMax ? MAXMSG : OFFER);
     const aiOut = ai.ok && ai.reading ? outcome(s, ai.reading) : `ERROR ${ai.error}`;
     const rulesOut = outcome(s, readByRules(c.text, s));
@@ -74,11 +77,12 @@ async function main() {
     if (!okA && c.money) moneyFail++;
     cost += ai.costUsd ?? 0;
     ms += ai.ms;
+    if (ai.ok) models.add(ai.model);
     rows.push(`| ${c.id} | ${c.text.replace(/\|/g, "/")} | ${c.expect} | ${okA ? "✅" : "❌"} ${aiOut} | ${okR ? "✅" : "❌"} ${rulesOut} |`);
     process.stdout.write(okA ? "." : "x");
   }
   const when = new Date().toISOString();
-  const md = `# Reply reader eval (real model run)\n\nRun: ${when}. Model: ${process.env.MODEL_ID || "google/gemini-3.8-flash"} via OpenRouter. ${CASES.length} cases, expectations fixed before the run.\n\n**AI path: ${aiPass}/${CASES.length}** · money cases wrong: **${moneyFail}** · rules-only fallback: ${rulesPass}/${CASES.length} · cost $${cost.toFixed(4)} · avg ${Math.round(ms / CASES.length)} ms\n\nBar (set before the run): AI ≥ 90% overall and 0 wrong money outcomes.\n\n| # | Reply | Expected action | AI path | Rules fallback |\n|---|---|---|---|---|\n${rows.join("\n")}\n`;
+  const md = `# Reply reader eval (real model run)\n\nRun: ${when}. Provider: ${aiProvider()}. Model(s) that answered: ${[...models].join(", ") || "none"}. ${CASES.length} cases, expectations fixed before the run.\n\n**AI path: ${aiPass}/${CASES.length}** · money cases wrong: **${moneyFail}** · rules-only fallback: ${rulesPass}/${CASES.length} · cost $${cost.toFixed(4)} · avg ${Math.round(ms / CASES.length)} ms\n\nBar (set before the run): AI ≥ 90% overall and 0 wrong money outcomes.\n\n| # | Reply | Expected action | AI path | Rules fallback |\n|---|---|---|---|---|\n${rows.join("\n")}\n`;
   fs.mkdirSync("docs", { recursive: true });
   fs.writeFileSync("docs/eval-reader.md", md);
   console.log(`\nAI ${aiPass}/${CASES.length}, money fails ${moneyFail}, rules ${rulesPass}/${CASES.length}, $${cost.toFixed(4)}`);

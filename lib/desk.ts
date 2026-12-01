@@ -86,8 +86,8 @@ export async function rejectFile(ctx: Ctx, v: ValidationResult, fileName: string
   for (const mgr of v.managerEmails.slice(0, 5)) {
     const idem = `fileerr:${fileHash}:${mgr}:${bucket}`;
     const rows = await db.q(
-      `insert into messages (direction, kind, to_addr, subject, body, idem_key, status, sent_at) values ('out','file_error',$1,$2,$3,$4,$5,$6) on conflict (idem_key) do nothing returning id`,
-      [mgr, FILE_ERROR_SUBJECT, fileErrorBody(fileName, v.errors), idem, mode === "simulation" ? "simulated" : "queued", mode === "simulation" ? ctx.now() : null],
+      `insert into messages (direction, kind, to_addr, subject, body, idem_key, status, sent_at, next_attempt_at) values ('out','file_error',$1,$2,$3,$4,$5,$6,$7) on conflict (idem_key) do nothing returning id`,
+      [mgr, FILE_ERROR_SUBJECT, fileErrorBody(fileName, v.errors), idem, mode === "simulation" ? "simulated" : "queued", mode === "simulation" ? ctx.now() : null, ctx.now()],
     );
     if (rows.length) notified.push(mgr);
   }
@@ -155,9 +155,9 @@ async function enqueue(db: Db, run: Row, inv: Row, kind: EmailKind | "summary", 
   const sim = run.mode === "simulation";
   const at = vnow(run, now);
   const rows = await db.q(
-    `insert into messages (run_id, invitation_id, direction, kind, to_addr, subject, body, idem_key, status, sent_at, in_reply_to)
-     values ($1,$2,'out',$3,$4,$5,$6,$7,$8,$9,$10) on conflict (idem_key) do nothing returning id`,
-    [run.id, inv.id, kind, toAddr, subject, body, idem, sim ? "simulated" : "queued", sim ? at : null, inReplyTo ?? null],
+    `insert into messages (run_id, invitation_id, direction, kind, to_addr, subject, body, idem_key, status, sent_at, in_reply_to, next_attempt_at)
+     values ($1,$2,'out',$3,$4,$5,$6,$7,$8,$9,$10,$11) on conflict (idem_key) do nothing returning id`,
+    [run.id, inv.id, kind, toAddr, subject, body, idem, sim ? "simulated" : "queued", sim ? at : null, inReplyTo ?? null, now],
   );
   if (rows.length && sim && to === "creator")
     await db.q(`update invitations set last_sent_at = $2, phase = case when phase = 'queued' then 'waiting' else phase end where id = $1`, [inv.id, at]);
@@ -422,9 +422,9 @@ export async function settleRun(ctx: Ctx, runId: string) {
     const lines = invs.filter((i) => i.manager_email === mgr).map((i) => summaryLine(i.invite_id, i.status as FinalStatus, i.agreed_fee === null ? null : Number(i.agreed_fee)));
     const sim = run.mode === "simulation";
     const rows = await db.q(
-      `insert into messages (run_id, direction, kind, to_addr, subject, body, idem_key, status, sent_at) values ($1,'out','summary',$2,$3,$4,$5,$6,$7)
+      `insert into messages (run_id, direction, kind, to_addr, subject, body, idem_key, status, sent_at, next_attempt_at) values ($1,'out','summary',$2,$3,$4,$5,$6,$7,$8)
        on conflict (idem_key) do nothing returning id`,
-      [runId, mgr, SUMMARY_SUBJECT, summaryBody(lines), `summary:${runId}:${mgr}`, sim ? "simulated" : "queued", sim ? vnow(run, now) : null],
+      [runId, mgr, SUMMARY_SUBJECT, summaryBody(lines), `summary:${runId}:${mgr}`, sim ? "simulated" : "queued", sim ? vnow(run, now) : null, now],
     );
     if (rows.length) await log(db, runId, null, "summary", `Summary queued for ${mgr} (${lines.length} lines).`);
   }

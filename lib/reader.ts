@@ -134,7 +134,7 @@ Return JSON only, matching the schema. Fields:
   accept   = clearly says yes to the fee currently offered (e.g. "Yes, happy to", "Sounds good, count me in").
   counter  = names a fee or asks for more money ("I'd need 15k", "Can you do 13k?", "I'll do it for 12,000", "can you do better?").
   decline  = clearly says no.
-  question = asks something without saying yes/no (deadline, deliverables, product, payment…).
+  question = asks a specific question about the offer without saying yes/no (deadline, deliverables, product, payment…). Hesitation that asks nothing specific ("Maybe?", "Depends on my schedule", "Let me think") is unclear, not a question.
   unclear  = anything else, mixed signals, or you are unsure.
   opt_out  = asks not to be emailed/contacted again (takes priority over everything).
 - fee: the single rupee amount the creator names as THEIR fee, as an integer in rupees (12k → 12000, 1.2 lakh → 120000). null if none or if several conflicting amounts. Never copy the brand's offered fee unless the creator restates it as their own number.
@@ -258,13 +258,35 @@ ${JSON.stringify(SCHEMA)}` },
   }
 }
 
+/**
+ * Gemini models to try, in order. A free AI Studio key has quota on some models and none on
+ * others, and any one model can be briefly overloaded. So: try the next one on quota (429),
+ * overload (5xx), retired model (404) or timeout, and only then fall back to the rules reader.
+ * Override with GEMINI_MODELS=a,b,c.
+ */
+export const geminiModels = () =>
+  (process.env.GEMINI_MODELS || "gemini-3.5-flash-lite,gemini-flash-lite-latest,gemini-3-flash-preview")
+    .split(",").map((m) => m.trim().replace(/^google\//, "")).filter(Boolean);
+
 /** Direct Google Gemini API (key from aistudio.google.com). Same prompt, same code checks. */
 async function readByGemini(user: string, text: string, s: InvState, t0: number): Promise<AiCall> {
-  const model = MODEL.id.replace(/^google\//, "");
+  const tried: string[] = [];
+  let last: AiCall | null = null;
+  for (const model of geminiModels()) {
+    const r = await readByGeminiModel(model, user, text, s, t0);
+    if (r.ok) return tried.length ? { ...r, model: `${r.model} (after ${tried.join(", ")} failed)` } : r;
+    last = r;
+    tried.push(model);
+    if (!/HTTP (429|5\d\d|404)|timeout|aborted|fetch failed/i.test(r.error ?? "")) break; // a real error, not capacity
+  }
+  return last ?? { ok: false, reading: null, model: "gemini", ms: Date.now() - t0, costUsd: null, error: "no Gemini model configured" };
+}
+
+async function readByGeminiModel(model: string, user: string, text: string, s: InvState, t0: number): Promise<AiCall> {
   try {
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: "POST",
-      signal: AbortSignal.timeout(MODEL.timeoutMs),
+      signal: AbortSignal.timeout(12_000),
       headers: { "x-goog-api-key": String(process.env.GEMINI_API_KEY).trim(), "Content-Type": "application/json" },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: `${SYSTEM}\n\nJSON schema to follow exactly:\n${JSON.stringify(SCHEMA)}` }] },
