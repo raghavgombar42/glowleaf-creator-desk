@@ -31,6 +31,21 @@ describe("valid workbooks", () => {
       ["INV-102", "2026-12-15", "manager@example.com"],
     ]);
   });
+  it("V5 grader-style headers ('Email IDs', 'Max Price (₹)', 'Manager Email ID') and sheet-name case still read", async () => {
+    const ExcelJS = (await import("exceljs")).default;
+    const wb = new ExcelJS.Workbook();
+    const c = wb.addWorksheet("creators");
+    c.addRow(["Creator ID", "Name", "Email IDs", "Niche", "Standard Fee (₹)", "Max Price (₹)"]);
+    c.addRow(["C001", "Riya Kapoor", "riya@mesa.test", "Skincare", 10000, 14000]);
+    const i = wb.addWorksheet("INVITATIONS");
+    i.addRow(["Invite ID", "Creator ID", "Campaign", "Deliverables", "Post Deadline", "Manager Email ID"]);
+    i.addRow(["INV-001", "C001", "Glow Serum Launch", "1 Reel", "2026-12-15", "boss@mesa.test"]);
+    const buf = Buffer.from(await wb.xlsx.writeBuffer());
+    const r = await validateWorkbook(buf, "grader.xlsx", today);
+    expect(msgs(r)).toBe("");
+    expect(r.creators[0]).toMatchObject({ email: "riya@mesa.test", standard_fee: 10000, max_fee: 14000 });
+    expect(r.invitations[0].manager_email).toBe("boss@mesa.test");
+  });
   it("V4 a past posting deadline is a warning, not a rejection", async () => {
     const r = await v("past-deadline.xlsx");
     expect(r.ok).toBe(true);

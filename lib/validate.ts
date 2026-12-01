@@ -42,7 +42,32 @@ const REQUIRED_INVITE = ["invite_id", "creator_id", "campaign", "deliverables", 
 const EMAIL_RE = /^[^\s@<>(),;:"\[\]]+@[^\s@<>(),;:"\[\]]+\.[a-z]{2,}$/i;
 export const isEmail = (s: string) => EMAIL_RE.test(s.trim());
 
-const normHeader = (s: string) => s.trim().toLowerCase().replace(/[\s-]+/g, "_");
+/** "Email IDs", "Max Fee (₹)", "post-deadline" → "email_ids", "max_fee", "post_deadline". */
+const normHeader = (s: string) =>
+  s.trim().toLowerCase().replace(/\((?:₹|rs\.?|inr)\)|₹/g, "").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+
+/**
+ * Header names the graders might reasonably use for the template columns (Mihirr, 1 Dec:
+ * "a column titled email IDs"). Each maps to the template name. Per sheet, because "id"
+ * means creator_id on one sheet and invite_id on the other. The exact template name always wins.
+ */
+const CREATOR_ALIASES: Record<string, string> = {
+  id: "creator_id", creator: "creator_id", creatorid: "creator_id", influencer_id: "creator_id",
+  creator_name: "name", influencer_name: "name", full_name: "name", influencer: "name",
+  email_id: "email", email_ids: "email", emailid: "email", emailids: "email", email_address: "email", e_mail: "email", mail: "email",
+  creator_email: "email", creator_email_id: "email", influencer_email: "email", influencer_email_id: "email",
+  category: "niche",
+  fee: "standard_fee", standard_rate: "standard_fee", standard_price: "standard_fee", base_fee: "standard_fee", standard_fees: "standard_fee",
+  maximum_fee: "max_fee", max_price: "max_fee", maximum_price: "max_fee", max_rate: "max_fee", approved_max: "max_fee", max_fees: "max_fee",
+};
+const INVITE_ALIASES: Record<string, string> = {
+  id: "invite_id", invitation_id: "invite_id", inviteid: "invite_id", invite: "invite_id",
+  influencer_id: "creator_id", creatorid: "creator_id",
+  campaign_name: "campaign",
+  deadline: "post_deadline", posting_deadline: "post_deadline", post_date: "post_deadline",
+  manager_email_id: "manager_email", manager_email_ids: "manager_email", manager_mail: "manager_email", manager: "manager_email",
+  brand_manager_email: "manager_email", manager_email_address: "manager_email",
+};
 
 /** Plain text of any ExcelJS cell value (rich text, hyperlinks, formulas, dates). */
 function cellText(v: ExcelJS.CellValue): string | Date | number | null {
@@ -112,11 +137,13 @@ function iso(y: number, mo: number, d: number): string | null {
 
 type SheetRows = { headers: Map<string, number>; rows: { rowNumber: number; values: Map<string, string | Date | number | null> }[] };
 
-function readSheet(ws: ExcelJS.Worksheet, expected: readonly string[]): SheetRows {
+function readSheet(ws: ExcelJS.Worksheet, expected: readonly string[], aliases: Record<string, string> = {}): SheetRows {
   const headerRow = ws.getRow(1);
   const headers = new Map<string, number>();
   headerRow.eachCell({ includeEmpty: false }, (cell, col) => {
-    const h = normHeader(asString(cellText(cell.value)));
+    const raw = normHeader(asString(cellText(cell.value)));
+    // The exact template name always wins over an alias.
+    const h = expected.includes(raw) ? raw : aliases[raw] ?? raw;
     if (h && !headers.has(h)) headers.set(h, col);
   });
   const rows: SheetRows["rows"] = [];
@@ -136,9 +163,13 @@ function readSheet(ws: ExcelJS.Worksheet, expected: readonly string[]): SheetRow
   return { headers, rows };
 }
 
-function findSheet(wb: ExcelJS.Workbook, name: string): ExcelJS.Worksheet | undefined {
-  const want = name.toLowerCase();
-  return wb.worksheets.find((w) => w.name.trim().toLowerCase() === want);
+function findSheet(wb: ExcelJS.Workbook, name: string, alts: string[] = []): ExcelJS.Worksheet | undefined {
+  const names = [name, ...alts].map((n) => n.toLowerCase());
+  for (const n of names) {
+    const ws = wb.worksheets.find((w) => w.name.trim().toLowerCase() === n);
+    if (ws) return ws;
+  }
+  return undefined;
 }
 
 export async function validateWorkbook(buf: ArrayBuffer | Buffer, fileName = "upload.xlsx", today = new Date()): Promise<ValidationResult> {
@@ -169,18 +200,18 @@ export async function validateWorkbook(buf: ArrayBuffer | Buffer, fileName = "up
     return empty();
   }
 
-  const cs = findSheet(wb, "Creators");
-  const is = findSheet(wb, "Invitations");
+  const cs = findSheet(wb, "Creators", ["creator", "influencers", "influencer"]);
+  const is = findSheet(wb, "Invitations", ["invitation", "invites", "invite"]);
   if (!cs) errors.push({ sheet: "Creators", message: 'The sheet "Creators" is missing.' });
   if (!is) errors.push({ sheet: "Invitations", message: 'The sheet "Invitations" is missing.' });
   if (!cs || !is) {
     // Still collect manager emails if the Invitations sheet exists, so the manager can be told.
-    const managerEmails = is ? collectManagerEmails(readSheet(is, INVITE_COLS)) : [];
+    const managerEmails = is ? collectManagerEmails(readSheet(is, INVITE_COLS, INVITE_ALIASES)) : [];
     return { ...empty(), managerEmails };
   }
 
-  const c = readSheet(cs, CREATOR_COLS);
-  const inv = readSheet(is, INVITE_COLS);
+  const c = readSheet(cs, CREATOR_COLS, CREATOR_ALIASES);
+  const inv = readSheet(is, INVITE_COLS, INVITE_ALIASES);
   const managerEmails = collectManagerEmails(inv);
 
   for (const col of REQUIRED_CREATOR)

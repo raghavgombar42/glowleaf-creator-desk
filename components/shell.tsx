@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { motion } from "motion/react";
 import { Activity, BookOpen, Inbox, LayoutGrid, Megaphone } from "lucide-react";
 
 const NAV = [
@@ -39,7 +40,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <Link href="/" className="flex items-center gap-2.5 px-5 h-16 border-b border-line">
           <Mark />
           <span className="leading-tight">
-            <span className="block font-display text-[21px] tracking-tight text-forest">Glowleaf</span>
+            <span className="block font-display text-[23px] tracking-tight text-forest">Glowleaf</span>
             <span className="block text-[11px] uppercase tracking-[0.14em] text-ink-3 -mt-0.5">Creator Desk</span>
           </span>
         </Link>
@@ -48,14 +49,19 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <Link
               key={href}
               href={href}
-              className={`group flex items-center gap-2.5 rounded-lg px-3 h-9 text-[13.5px] transition-colors ${
-                active(href) ? "bg-forest-50 text-forest font-medium" : "text-ink-2 hover:bg-ivory hover:text-ink"
+              className={`group relative flex items-center gap-2.5 rounded-lg px-3 h-9 text-[13.5px] transition-colors ${
+                active(href) ? "text-forest font-medium" : "text-ink-2 hover:bg-ivory hover:text-ink"
               }`}
             >
-              <Icon size={16} strokeWidth={1.8} className={active(href) ? "text-forest" : "text-ink-3 group-hover:text-ink-2"} />
-              <span className="flex-1">{label}</span>
+              {active(href) && (
+                <motion.span layoutId="nav-pill" className="absolute inset-0 rounded-lg bg-forest-50 ring-1 ring-sage-100" transition={{ type: "spring", stiffness: 420, damping: 34 }}>
+                  <span className="absolute left-0 top-2 bottom-2 w-[2.5px] rounded-full bg-forest" />
+                </motion.span>
+              )}
+              <Icon size={16} strokeWidth={1.8} className={`relative ${active(href) ? "text-forest" : "text-ink-3 group-hover:text-ink-2"}`} />
+              <span className="relative flex-1">{label}</span>
               {badge && review > 0 && (
-                <span className="tabular min-w-5 h-5 px-1.5 rounded-full bg-esc-bg text-esc text-[11px] font-semibold grid place-items-center">{review}</span>
+                <span className="relative tabular min-w-5 h-5 px-1.5 rounded-full bg-esc-bg text-esc text-[11px] font-semibold grid place-items-center">{review}</span>
               )}
             </Link>
           ))}

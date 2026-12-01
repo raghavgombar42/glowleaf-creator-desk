@@ -84,10 +84,15 @@ export function Upload({ liveReady }: { liveReady: boolean }) {
         onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
         onDragLeave={() => setDrag(false)}
         onDrop={(e) => { e.preventDefault(); setDrag(false); pick(e.dataTransfer.files?.[0]); }}
-        className={`group relative flex flex-col items-center justify-center gap-2 rounded-xl border-[1.5px] border-dashed px-6 py-9 text-center cursor-pointer transition-colors ${
-          drag ? "border-forest bg-forest-50" : file ? "border-sage bg-forest-50/40" : "border-line-2 bg-ivory/60 hover:border-sage hover:bg-forest-50/40"
+        className={`group relative flex flex-col items-center justify-center gap-2 overflow-hidden rounded-xl border-[1.5px] px-6 py-9 text-center cursor-pointer transition-colors ${
+          drag ? "dropzone-active border-transparent bg-forest-50" : file ? "border-dashed border-sage bg-forest-50/40" : "border-dashed border-line-2 bg-ivory/60 hover:border-sage hover:bg-forest-50/40"
         }`}
       >
+        {busy && (
+          <span className="absolute inset-x-0 top-0 h-[2px] overflow-hidden bg-sage-100" aria-hidden>
+            <span className="shimmer block h-full w-2/5 bg-gradient-to-r from-transparent via-forest to-transparent" />
+          </span>
+        )}
         <input ref={input} type="file" name="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="sr-only" onChange={(e) => pick(e.target.files?.[0])} data-testid="roster-file" />
         {file ? (
           <>
@@ -97,7 +102,9 @@ export function Upload({ liveReady }: { liveReady: boolean }) {
           </>
         ) : (
           <>
-            <UploadCloud className="text-ink-3 group-hover:text-forest transition-colors" size={28} strokeWidth={1.6} />
+            <span className="grid place-items-center size-12 rounded-full bg-paper border border-line shadow-[var(--shadow-card)] transition-transform duration-300 group-hover:-translate-y-0.5">
+              <UploadCloud className="text-ink-3 group-hover:text-forest transition-colors" size={22} strokeWidth={1.7} />
+            </span>
             <div className="font-medium">Drop the roster here, or click to choose</div>
             <div className="text-[12px] text-ink-3">Outreach starts as soon as the file passes its checks</div>
             <div className="text-[12px] text-ink-3">Excel .xlsx with two sheets: Creators and Invitations</div>

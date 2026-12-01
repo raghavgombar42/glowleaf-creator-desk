@@ -79,7 +79,7 @@ export function RunView({ initial, timing, openInvite }: { initial: Detail; timi
               <span className="inline-flex items-center gap-1 text-[12px] text-ok font-medium"><Check size={13} />All accounted for · summary sent</span>
             )}
           </div>
-          <h1 className="text-[24px] sm:text-[26px] font-semibold tracking-[-0.02em] leading-tight">{d.run.campaigns.join(" · ")}</h1>
+          <h1 className="font-display text-[32px] sm:text-[38px] leading-[1.05] tracking-[-0.01em]">{d.run.campaigns.join(" · ")}</h1>
           <p className="text-ink-3 text-[13px] mt-1">{d.run.file_name} · uploaded {istTime(d.run.created_at, true)} IST · {d.run.total} invitation{d.run.total === 1 ? "" : "s"}</p>
         </div>
         {sim && running && <SimClock runId={d.run.id} onDone={refresh} />}
@@ -107,13 +107,15 @@ export function RunView({ initial, timing, openInvite }: { initial: Detail; timi
           <div className="mt-3"><Legend counts={d.run.counts} /></div>
         </Card>
         <Card className="p-4">
-          <div className="text-[12px] text-ink-3">Two-hour window</div>
-          <div className="mt-1 text-[28px] font-semibold tracking-[-0.02em] tabular">{fmtDur(elapsedMin)}</div>
+          <div className="text-[12px] text-ink-3">{running ? "Time left in the window" : "Closed in"}</div>
+          <div className="mt-1 text-[28px] font-semibold tracking-[-0.02em] tabular">
+            {running ? fmtDur(Math.max(0, (new Date(d.run.hard_stop_at).getTime() - vnow) / 60_000)) : fmtDur(elapsedMin)}
+          </div>
           <div className="mt-3 h-1.5 rounded-full bg-ivory overflow-hidden">
             <div className={`h-full rounded-full transition-[width] duration-1000 ${elapsedMin > 110 ? "bg-esc" : "bg-forest"}`} style={{ width: `${Math.min(100, (elapsedMin / 120) * 100)}%` }} />
           </div>
           <div className="mt-2 text-[12px] text-ink-3">
-            {running ? <>Everything closes by {istTime(new Date(new Date(d.run.hard_stop_at).getTime()).toISOString())}{sim ? " (sim clock)" : " IST"}</> : <>Finished in {fmtDur(elapsedMin)} · deadline was {istTime(new Date(deadline).toISOString())}</>}
+            {running ? <>Everything closes by {istTime(d.run.hard_stop_at)}{sim ? " (sim clock)" : " IST"}</> : <>{elapsedMin <= 120 ? "Inside" : "Past"} the 2-hour promise · deadline was {istTime(new Date(deadline).toISOString())}</>}
           </div>
         </Card>
         <Card className="p-4">
@@ -123,6 +125,8 @@ export function RunView({ initial, timing, openInvite }: { initial: Detail; timi
           <div className="mt-1 text-[12px] text-ink-3">Approved ceiling for these deals: {rupees(approvedMax)}</div>
         </Card>
       </div>
+
+      <RunTrack started={started} vnow={running ? vnow : null} msgs={d.messages} timing={timing} />
 
       <div className="mt-6 border-b border-line flex gap-1 overflow-x-auto overflow-y-hidden" role="tablist">
         {TABS.map((t) => (
@@ -146,6 +150,72 @@ export function RunView({ initial, timing, openInvite }: { initial: Detail; timi
         {current && <Drawer key={current.invite_id} inv={current} d={d} sim={sim && running} onClose={() => setOpen(null)} onChange={refresh} />}
       </AnimatePresence>
     </Page>
+  );
+}
+
+/**
+ * The run's two hours on one line: every email and reply is a dot at the minute it happened,
+ * with the reminder, silence and hard-stop marks, and a needle for "now" while the run is open.
+ */
+function RunTrack({ started, vnow, msgs, timing }: { started: number; vnow: number | null; msgs: Msg[]; timing: Timing }) {
+  const span = 120;
+  const pos = (min: number) => `${Math.min(100, Math.max(0, (min / span) * 100))}%`;
+  const dots = msgs
+    .filter((m) => m.at && m.status !== "failed")
+    .map((m) => ({ m, min: (new Date(m.at!).getTime() - started) / 60_000 }))
+    .filter((x) => x.min >= -1 && x.min <= span + 5)
+    .map((x, _i, all) => {
+      // Emails within ~1.5 minutes of each other stack upwards instead of hiding each other.
+      const before = all.filter((y) => y !== x && Math.abs(y.min - x.min) < 1.5 && all.indexOf(y) < all.indexOf(x)).length;
+      return { ...x, stack: before };
+    });
+  const marks = [
+    { at: timing.reminderAfterMin, label: "Reminder" },
+    { at: timing.reminderAfterMin + timing.silenceCloseMin, label: "No response" },
+    { at: timing.hardStopMin, label: "Hard stop" },
+  ];
+  const tone = (m: Msg) => (m.direction === "in" ? "bg-live" : m.audience === "manager" ? "bg-esc" : m.kind === "confirmation" ? "bg-ok" : "bg-forest");
+  const nowMin = vnow === null ? null : (vnow - started) / 60_000;
+  return (
+    <Card className="mt-3 px-5 pt-4 pb-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div className="text-[12px] text-ink-3">Run timeline · minutes after upload</div>
+        <ul className="flex flex-wrap gap-x-3.5 gap-y-1 text-[11.5px] text-ink-3">
+          <li className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-forest" />To creator</li>
+          <li className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-live" />Creator reply</li>
+          <li className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-ok" />Confirmation</li>
+          <li className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-esc" />To Brand Manager</li>
+        </ul>
+      </div>
+      <div className="relative mt-12 mb-6 h-[3px] rounded-full bg-ivory">
+        {nowMin !== null && <motion.div className="absolute inset-y-0 left-0 rounded-full bg-sage" initial={false} animate={{ width: pos(nowMin) }} transition={{ duration: 0.8, ease: "easeOut" }} />}
+        {marks.map((k) => (
+          <div key={k.label} className="absolute -top-5 -translate-x-1/2 text-[10.5px] text-ink-3 whitespace-nowrap" style={{ left: pos(k.at) }}>
+            {k.label}
+            <span className="absolute left-1/2 top-[18px] h-[11px] w-px bg-line-2" />
+          </div>
+        ))}
+        {dots.map(({ m, min, stack }, i) => (
+          <motion.span
+            key={m.id}
+            initial={{ scale: 0, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={{ delay: Math.min(i * 0.025, 0.5), type: "spring", stiffness: 500, damping: 26 }}
+            title={`${m.invite_id ?? ""} ${KIND_LABEL[m.kind] ?? m.kind} · ${Math.max(0, Math.round(min))} min`}
+            className={`absolute top-1/2 -mt-[5px] -ml-[5px] size-[10px] rounded-full ring-2 ring-paper ${tone(m)}`}
+            style={{ left: pos(min), marginTop: -5 - Math.min(stack, 4) * 11 }}
+          />
+        ))}
+        {nowMin !== null && (
+          <div className="absolute -translate-x-1/2 top-[10px] text-[10.5px] font-medium text-forest whitespace-nowrap" style={{ left: pos(nowMin) }}>
+            <span className="absolute left-1/2 -top-[16px] h-[12px] w-[1.5px] bg-forest" />
+            now
+          </div>
+        )}
+        <div className="absolute right-0 top-[10px] text-[10.5px] text-ink-3">2 h</div>
+        <div className="absolute left-0 top-[10px] text-[10.5px] text-ink-3">0</div>
+      </div>
+    </Card>
   );
 }
 
@@ -316,13 +386,22 @@ function Timeline({ events, now }: { events: Ev[]; now: number }) {
   return (
     <Card className="p-5">
       <ol className="relative border-l border-line ml-2 space-y-4">
-        {events.map((e, k) => (
-          <li key={k} className="pl-5 relative">
-            <span className={`absolute -left-[5px] top-1.5 size-2.5 rounded-full ring-4 ring-paper ${dot(e.type)}`} />
-            <div className="text-[13px]">{e.message}</div>
-            <div className="text-[11.5px] text-ink-3 mt-0.5">{istTime(e.at, true)} · {ago(e.at, now)}</div>
-          </li>
-        ))}
+        <AnimatePresence initial={false}>
+          {events.map((e) => (
+            <motion.li
+              key={`${e.at}-${e.type}-${e.message}`}
+              layout
+              initial={{ opacity: 0, x: -8, filter: "blur(4px)" }}
+              animate={{ opacity: 1, x: 0, filter: "blur(0px)" }}
+              transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+              className="pl-5 relative"
+            >
+              <span className={`absolute -left-[5px] top-1.5 size-2.5 rounded-full ring-4 ring-paper ${dot(e.type)}`} />
+              <div className="text-[13px]">{e.message}</div>
+              <div className="text-[11.5px] text-ink-3 mt-0.5">{istTime(e.at, true)} · {ago(e.at, now)}</div>
+            </motion.li>
+          ))}
+        </AnimatePresence>
       </ol>
     </Card>
   );

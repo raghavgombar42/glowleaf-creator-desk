@@ -34,8 +34,8 @@ export function ModeBadge({ mode }: { mode: "live" | "simulation" | string }) {
   );
 }
 
-export function Card({ children, className = "", style }: { children: React.ReactNode; className?: string; style?: React.CSSProperties }) {
-  return <section style={style} className={`rounded-[var(--radius-card)] border border-line bg-paper shadow-[var(--shadow-card)] ${className}`}>{children}</section>;
+export function Card({ children, className = "", ...rest }: React.HTMLAttributes<HTMLElement> & { "data-reveal"?: boolean }) {
+  return <section {...rest} className={`rounded-[var(--radius-card)] border border-line bg-paper shadow-[var(--shadow-card)] ${className}`}>{children}</section>;
 }
 
 export function CardHead({ title, hint, right }: { title: string; hint?: React.ReactNode; right?: React.ReactNode }) {
@@ -55,7 +55,7 @@ export function PageHead({ title, sub, right, eyebrow }: { title: string; sub?: 
     <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between pb-6">
       <div className="min-w-0">
         {eyebrow && <div className="mb-1.5">{eyebrow}</div>}
-        <h1 className="text-[24px] sm:text-[26px] font-semibold tracking-[-0.02em] leading-tight">{title}</h1>
+        <h1 className="font-display text-[32px] sm:text-[38px] leading-[1.05] tracking-[-0.01em] text-ink">{title}</h1>
         {sub && <p className="text-ink-2 mt-1 max-w-[70ch]">{sub}</p>}
       </div>
       {right && <div className="shrink-0">{right}</div>}
