@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { LIMITS, TIMING, suppressionScope, type FinalStatus } from "./config";
 import type { Db, Row } from "./db";
 import { onDeliveryFailure, onHardStop, onReply, onTimer, summaryLine, type Decision, type EmailKind, type InvState } from "./engine";
-import { emailOf, isAutoReply, isBounce, normEmail, type MailIn } from "./gmail";
+import { deskEmail, emailOf, isAutoReply, isBounce, normEmail, type MailIn } from "./gmail";
 import { cleanReply, readReply } from "./reader";
 import { fileErrorBody, FILE_ERROR_SUBJECT, renderEmail, SUMMARY_SUBJECT, summaryBody } from "./templates";
 import type { Issue, ValidationResult } from "./validate";
@@ -361,6 +361,11 @@ export async function handleInbound(ctx: Ctx, m: MailIn, mode: "live" | "simulat
   const { db } = ctx;
   const claimed = await db.q(`insert into inbound (gmail_message_id, from_addr, subject) values ($1,$2,$3) on conflict do nothing returning gmail_message_id`, [m.id, m.fromEmail, m.subject.slice(0, 300)]);
   if (!claimed.length) return "duplicate";
+  // Our own sent email showing up in the inbox (e.g. sent to an alias of the desk): never a reply.
+  if (mode === "live" && m.fromEmail === deskEmail()) {
+    await db.q(`update inbound set note='desk''s own message' where gmail_message_id=$1`, [m.id]);
+    return "duplicate";
+  }
 
   if (isBounce(m)) {
     const rows = m.threadId ? await db.q(`select * from invitations where gmail_thread_id = $1 limit 1`, [m.threadId]) : [];

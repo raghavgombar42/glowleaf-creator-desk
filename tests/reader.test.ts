@@ -105,3 +105,12 @@ describe("final review edge cases (1 Dec)", () => {
     expect(isAutoReply({ subject: "Re: [INV-001] offer" })).toBe(false);
   });
 });
+
+describe("sender identity (1 Dec)", () => {
+  it("R28 +tag aliases on any domain are the same sender; gmail.com also ignores dots", async () => {
+    const { normEmail } = await import("@/lib/gmail");
+    expect(normEmail("Raghav_Gombar+riya@pg27.mesaschool.co")).toBe("raghav_gombar@pg27.mesaschool.co");
+    expect(normEmail("r.a.g+x@gmail.com")).toBe("rag@gmail.com");
+    expect(normEmail("someone@outlook.com")).toBe("someone@outlook.com");
+  });
+});

@@ -76,7 +76,9 @@ export async function gmailSend(m: { to: string; subject: string; body: string; 
 
 /** IDs of recent inbox messages not sent by the desk itself. */
 export async function listInbox(max = 50): Promise<{ id: string; threadId: string }[]> {
-  const q = encodeURIComponent(`in:inbox newer_than:2d -from:${deskEmail()}`);
+  // The desk's own messages are dropped in code (exact address), not by the search, so a reply
+  // from an alias of the desk address (used in self-tests) is still read.
+  const q = encodeURIComponent(`in:inbox newer_than:2d`);
   const j = await api(`messages?q=${q}&maxResults=${max}`);
   return (j.messages ?? []) as { id: string; threadId: string }[];
 }
@@ -163,10 +165,16 @@ function findPart(p: any, mime: string): string | null {
 export const isBounce = (m: Pick<MailIn, "fromEmail" | "subject">) =>
   /^(mailer-daemon|postmaster)@/i.test(m.fromEmail) || /delivery status notification|undeliverable|delivery (has )?failed|address not found/i.test(m.subject);
 
-/** gmail.com ignores dots and anything after "+": normalise so one person = one address. */
+/**
+ * One mailbox = one sender identity, for checking who replied. "+tag" addresses deliver to the
+ * base mailbox on Gmail, Google Workspace (e.g. Mesa IDs) and Outlook, and replies come back from
+ * the base address, so the tag is ignored everywhere; gmail.com also ignores dots.
+ * (The do-not-email list uses the exact address, not this.)
+ */
 export function normEmail(e: string): string {
   const [local, domain] = e.trim().toLowerCase().split("@");
   if (!domain) return e.trim().toLowerCase();
-  if (domain === "gmail.com" || domain === "googlemail.com") return `${local.split("+")[0].replace(/\./g, "")}@gmail.com`;
-  return `${local}@${domain}`;
+  const base = local.split("+")[0];
+  if (domain === "gmail.com" || domain === "googlemail.com") return `${base.replace(/\./g, "")}@gmail.com`;
+  return `${base}@${domain}`;
 }
