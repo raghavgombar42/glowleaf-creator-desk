@@ -11,65 +11,25 @@ const useIso = typeof window === "undefined" ? useEffect : useLayoutEffect;
 const reduced = () =>
   typeof window !== "undefined" && (window.matchMedia("(prefers-reduced-motion: reduce)").matches || document.visibilityState !== "visible");
 
-/**
- * Run an entrance animation without ever risking hidden content:
- *  - nothing is hidden until the browser has actually painted a frame (a background tab or a
- *    headless capture that never delivers frames simply shows the content as is);
- *  - after `failsafeMs`, every element is forced visible at the DOM level, whatever state the
- *    animation library is in.
- */
-function safeEntrance(els: Element[], run: () => void, failsafeMs = 1500): () => void {
-  if (!els.length || reduced()) return () => {};
-  const ctx = gsap.context(() => {});
-  const raf = requestAnimationFrame(() => ctx.add(run));
-  const show = () => {
-    gsap.killTweensOf(els);
-    for (const el of els as HTMLElement[]) {
-      for (const p of ["opacity", "transform", "filter", "translate", "rotate", "scale"]) el.style.removeProperty(p);
-    }
-  };
-  const t = setTimeout(show, failsafeMs);
-  return () => {
-    clearTimeout(t);
-    cancelAnimationFrame(raf);
-    ctx.revert();
-    show();
-  };
-}
-
-/** Headline whose words rise out of a soft blur, one after another (ReactBits BlurText). */
+/** Headline whose words rise out of a soft blur, one after another (ReactBits BlurText).
+ *  Pure CSS: the browser times it, so a painted frame always shows the right state and no script
+ *  is needed to un-hide anything (a throttled tab or a headless capture can never catch it hidden). */
 export function BlurText({ text, className = "", delay = 0, as: Tag = "h1" }: { text: string; className?: string; delay?: number; as?: "h1" | "h2" | "p" }) {
-  const ref = useRef<HTMLElement>(null);
-  useIso(() => {
-    if (!ref.current) return;
-    const words = [...ref.current.querySelectorAll("[data-w]")];
-    return safeEntrance(words, () => {
-      gsap.fromTo(words, { opacity: 0, filter: "blur(10px)", y: 14 }, { opacity: 1, filter: "blur(0px)", y: 0, duration: 0.8, ease: "expo.out", stagger: 0.05, delay, clearProps: "all" });
-    }, 1700);
-  }, [text, delay]);
+  const words = text.split(" ");
   return (
-    <Tag ref={ref as never} className={className} aria-label={text}>
-      {text.split(" ").map((w, i) => (
-        <span key={i} aria-hidden className="inline-block whitespace-pre" data-w>
-          {w}{i < text.split(" ").length - 1 ? " " : ""}
+    <Tag className={className} aria-label={text}>
+      {words.map((w, i) => (
+        <span key={i} aria-hidden className="blur-word inline-block whitespace-pre" style={{ "--d": `${Math.round((delay + i * 0.05) * 1000)}ms` } as React.CSSProperties}>
+          {w}{i < words.length - 1 ? " " : ""}
         </span>
       ))}
     </Tag>
   );
 }
 
-/** Children marked data-reveal fade up in sequence on mount (GSAP stagger). */
-export function Reveal({ children, className = "", delay = 0.1, stagger = 0.07 }: { children: React.ReactNode; className?: string; delay?: number; stagger?: number }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useIso(() => {
-    if (!ref.current) return;
-    const items = [...ref.current.querySelectorAll(":scope [data-reveal]")];
-    return safeEntrance(items, () => {
-      // Sections never start invisible: a gentle lift from 60% opacity.
-      gsap.fromTo(items, { opacity: 0.6, y: 10 }, { opacity: 1, y: 0, duration: 0.55, ease: "power3.out", stagger, delay, clearProps: "all" });
-    });
-  }, []);
-  return <div ref={ref} className={className}>{children}</div>;
+/** Children marked data-reveal lift in, in sequence (CSS, staggered by position). */
+export function Reveal({ children, className = "" }: { children: React.ReactNode; className?: string; delay?: number; stagger?: number }) {
+  return <div className={`reveal ${className}`}>{children}</div>;
 }
 
 /** A card with a soft sage light that follows the cursor (ReactBits SpotlightCard). */
