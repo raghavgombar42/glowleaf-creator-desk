@@ -24,7 +24,7 @@ const RULES: [string, string][] = [
   ["Exclusivity, ad usage, other new terms", "Neither agreed nor refused: ESCALATED, separate email to the manager, holding reply to the creator."],
   ["Unclear", "One clarification. Still unclear → treated as a no (DECLINED)."],
   ["Silence", `One reminder after ${TIMING.reminderAfterMin} min; ${TIMING.silenceCloseMin} min more → NO_RESPONSE, never contacted again.`],
-  ["\"Stop emailing me\"", "DECLINED, no further email of any kind, and on the do-not-email list for future uploads."],
+  ["\"Stop emailing me\"", "DECLINED, no further email of any kind: queued reminders are cancelled and any other invitation to that address in the same upload is closed too."],
   ["Email can't be delivered", "ESCALATED (not silence), so the manager can reach the creator another way."],
   ["Bad file", "Rejected whole, every problem listed by sheet, row and field, manager emailed, nothing sent to creators."],
 ];
