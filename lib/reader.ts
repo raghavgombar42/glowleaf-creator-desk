@@ -62,7 +62,7 @@ const ACCEPT = /^\s*(yes|yep|yeah|yup|sure|absolutely|definitely|of course|sound
 const HEDGE = /\b(think|thinking|check|revert|get back|let me|maybe|not sure|consider|later|tomorrow|discuss|ask my|confirm (later|soon|by))\b/i;
 
 /** Only unmistakable yeses: "ok", "great", "sure" in front of a question are not a commitment. */
-const CLEAR_YES = /^\s*(yes|yep|yeah|absolutely|definitely|count me in|i('| a)?m in|happy to (do it|do this|be part)|i accept|deal|confirmed|i confirm|sounds (good|great|perfect)|would love to|love to)\b/i;
+const CLEAR_YES = /^\s*(yes|yep|yeah|absolutely|definitely|done|sure|of course|agreed|let'?s do it|works for me|that works|count me in|i('| a)?m in|happy to (do it|do this|be part)|i accept|deal|confirmed|i confirm|sounds (good|great|perfect)|would love to|love to)\b/i;
 
 const OOS: [OutOfScopeKind, RegExp][] = [
   ["exclusivity", /\bexclusiv/i],

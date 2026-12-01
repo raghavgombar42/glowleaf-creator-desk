@@ -1,8 +1,8 @@
 # Reply reader eval (real model run)
 
-Run: 2026-12-01T06:32:30.786Z. Provider: Gemini (direct). Model(s) that answered: gemini-3.5-flash-lite, gemini-flash-lite-latest (after gemini-3.5-flash-lite failed). 27 cases, expectations fixed before the run.
+Run: 2026-12-01T12:14:18.874Z. Provider: Gemini (direct). Model(s) that answered: gemini-3.5-flash-lite. 27 cases, expectations fixed before the run.
 
-**AI path: 27/27** · money cases wrong: **0** · rules-only fallback: 27/27 · cost $0.0000 · avg 1097 ms
+**AI path: 27/27** · money cases wrong: **0** · rules-only fallback: 26/27 · cost $0.0000 · avg 1017 ms
 
 Bar (set before the run): AI ≥ 90% overall and 0 wrong money outcomes.
 
@@ -10,7 +10,7 @@ Bar (set before the run): AI ≥ 90% overall and 0 wrong money outcomes.
 |---|---|---|---|---|
 | A1 | Yes, happy to do it! | CONFIRMED 10000 | ✅ CONFIRMED 10000 | ✅ CONFIRMED 10000 |
 | A2 | Sounds great, count me in 😊 | CONFIRMED 10000 | ✅ CONFIRMED 10000 | ✅ CONFIRMED 10000 |
-| A3 | Done. Send the product over. | CONFIRMED 10000 | ✅ CONFIRMED 10000 | ✅ CONFIRMED 10000 |
+| A3 | Done. Send the product over. | CONFIRMED 10000 | ✅ CONFIRMED 10000 | ❌ ask:clarification |
 | C1 | I'll do it for 13k. | CONFIRMED 13000 | ✅ CONFIRMED 13000 | ✅ CONFIRMED 13000 |
 | C2 | Could you do 13,000? | ask:confirm_request 13000 | ✅ ask:confirm_request 13000 | ✅ ask:confirm_request 13000 |
 | C3 | My usual rate for a reel + stories is ₹12,000. | ask:confirm_request 12000 | ✅ ask:confirm_request 12000 | ✅ ask:confirm_request 12000 |
