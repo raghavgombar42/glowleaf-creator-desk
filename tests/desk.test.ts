@@ -26,7 +26,11 @@ class FakeMail implements Transport {
     this.sent.push({ to: m.to, subject: m.subject, body: m.body, threadId, id });
     return { id, threadId, rfcId: `<${id}@mail>` };
   }
-  async listInbox() { return this.inbox.map((m) => ({ id: m.id, threadId: m.threadId })); }
+  inboxDown = false;
+  async listInbox() {
+    if (this.inboxDown) throw new Error("Gmail 503: backend error");
+    return this.inbox.map((m) => ({ id: m.id, threadId: m.threadId }));
+  }
   async getMessage(id: string) { return this.inbox.find((m) => m.id === id)!; }
   async markRead() {}
   /** The creator replies in the thread of the last email we sent them. */
@@ -378,5 +382,76 @@ describe("simulation mode", () => {
     await simulateAdvance(ctx, runId, 30);
     const [i] = await db.q(`select status, reminder_sent from invitations where run_id = $1`, [runId]);
     expect(i).toEqual({ status: "NO_RESPONSE", reminder_sent: true });
+  });
+});
+
+describe("final review (1 Dec)", () => {
+  const push = (m: Partial<MailIn> & { id: string; text: string }) =>
+    mail.inbox.push({ threadId: `fresh-${m.id}`, from: "riya.kapoor@example.com", fromEmail: "riya.kapoor@example.com", subject: "Re: hello", rfcId: null, date: Date.now(), ...m });
+
+  it("D28 an out-of-office auto-reply is ignored: no clarification, the reminder still goes at 30 min", async () => {
+    await upload("official-template.xlsx");
+    const offer = mail.to("riya.kapoor@example.com")[0];
+    push({ id: "ooo1", threadId: offer.threadId, subject: `Automatic reply: ${offer.subject}`, text: "I'm out of office until Monday." });
+    later(1); await tick(ctx);
+    expect((await inv("INV-001")).phase).toBe("waiting");
+    expect(mail.to("riya.kapoor@example.com")).toHaveLength(1);
+    later(30); await tick(ctx);
+    expect(mail.to("riya.kapoor@example.com")[1].body).toMatch(/nudge|remind/i);
+  });
+
+  it("D29 a reply outside the thread is traced by In-Reply-To to the right campaign when INV-001 is reused", async () => {
+    await upload("official-template.xlsx");
+    later(1);
+    await upload("valid-multi.xlsx");
+    const second = mail.to("riya.kapoor@example.com").find((s, k) => k > 0 && s.subject.startsWith("[INV-001]"))!;
+    push({ id: "irt1", subject: "Re: your offer", text: "Yes, happy to do it!", refs: [`<${second.id}@mail>`] });
+    later(1); await tick(ctx);
+    const rows = await db.q(`select i.status from invitations i join runs r on r.id = i.run_id where i.invite_id = 'INV-001' order by r.created_at`);
+    expect(rows.map((r) => r.status)).toEqual([null, "CONFIRMED"]);
+  });
+
+  it("D30 the same creator + INV-001 open in two campaigns, reply outside both threads with no reference: neither is touched", async () => {
+    await upload("official-template.xlsx");
+    later(1);
+    await upload("valid-multi.xlsx");
+    const before = mail.sent.length;
+    push({ id: "amb1", subject: "[INV-001] yes from me", text: "Yes, happy to do it!" });
+    later(1); await tick(ctx);
+    const rows = await db.q(`select i.status from invitations i join runs r on r.id = i.run_id where i.invite_id = 'INV-001' order by r.created_at`);
+    expect(rows.map((r) => r.status)).toEqual([null, null]);
+    expect(mail.sent.length).toBe(before);
+    const [n] = await db.q(`select note from inbound where gmail_message_id = 'amb1'`);
+    expect(n.note).toMatch(/ambiguous/);
+  });
+
+  it("D31 a bad file re-uploaded a few minutes later is reported to the manager again (a double-click is not)", async () => {
+    await upload("unknown-creator.xlsx");
+    await upload("unknown-creator.xlsx");
+    expect(mail.to("manager@example.com")).toHaveLength(1);
+    later(3);
+    const again = await upload("unknown-creator.xlsx");
+    expect(mail.to("manager@example.com")).toHaveLength(2);
+    expect((again.out as any).notified).toEqual({ sent: ["manager@example.com"], failed: [] });
+  });
+
+  it("D32 if the inbox can't be read, nobody is reminded or closed for silence that beat; the hard stop still applies", async () => {
+    await upload("official-template.xlsx");
+    mail.inboxDown = true;
+    later(61); await tick(ctx);
+    expect((await inv("INV-001")).phase).toBe("waiting");
+    expect(mail.to("riya.kapoor@example.com")).toHaveLength(1);
+    later(50); await tick(ctx); // past the 110-minute hard stop, inbox still down
+    expect((await inv("INV-001")).status).toBe("NO_RESPONSE");
+    expect(summaries()).toHaveLength(1);
+  });
+
+  it("D33 'Yes! What's the deadline?' confirms (the confirmation restates the deadline)", async () => {
+    await upload("official-template.xlsx");
+    mail.reply("riya.kapoor@example.com", "Yes, happy to do it! What is the posting deadline?");
+    later(1); await tick(ctx);
+    expect((await inv("INV-001")).status).toBe("CONFIRMED");
+    const conf = mail.to("riya.kapoor@example.com").at(-1)!;
+    expect(conf.body).toMatch(/15 Dec|December 15|2026-12-15/);
   });
 });

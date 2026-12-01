@@ -81,7 +81,7 @@ export async function listInbox(max = 50): Promise<{ id: string; threadId: strin
   return (j.messages ?? []) as { id: string; threadId: string }[];
 }
 
-export type MailIn = { id: string; threadId: string; from: string; fromEmail: string; subject: string; rfcId: string | null; date: number; text: string };
+export type MailIn = { id: string; threadId: string; from: string; fromEmail: string; subject: string; rfcId: string | null; date: number; text: string; auto?: boolean; refs?: string[] };
 
 export async function getMessage(id: string): Promise<MailIn> {
   const m = await api(`messages/${id}?format=full`);
@@ -95,8 +95,19 @@ export async function getMessage(id: string): Promise<MailIn> {
     rfcId: header(m, "Message-ID"),
     date: Number(m.internalDate) || Date.now(),
     text: bodyText(m.payload),
+    // Message-IDs this email answers: lets a reply be traced to our exact email even outside the thread.
+    refs: `${header(m, "In-Reply-To") ?? ""} ${header(m, "References") ?? ""}`.match(/<[^<>\s]+>/g) ?? [],
+    // RFC 3834 and the common vendor headers that mark machine-sent replies (out-of-office etc.).
+    auto:
+      /^auto-(replied|generated|notified)/i.test(header(m, "Auto-Submitted") ?? "") ||
+      !!header(m, "X-Autoreply") || !!header(m, "X-Autorespond") ||
+      /auto_reply|auto-reply/i.test(header(m, "Precedence") ?? ""),
   };
 }
+
+/** An automatic reply (out of office, vacation responder). It is not the creator's answer. */
+export const isAutoReply = (m: Pick<MailIn, "subject" | "auto">) =>
+  !!m.auto || /^\s*(automatic reply|auto(matic)?[- ]?reply|auto[- ]?response|out of (the )?office|ooo\b|away:|on leave|vacation reply)/i.test(m.subject);
 
 export async function markRead(id: string) {
   try {

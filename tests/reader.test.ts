@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isAutoReply } from "@/lib/gmail";
 import { checkAI, cleanReply, extractFees, readByRules } from "@/lib/reader";
 import type { InvState } from "@/lib/engine";
 
@@ -77,5 +78,30 @@ describe("checkAI: code checks on the model", () => {
     const r = checkAI({ intent: "maybe", confidence: "high" } as never, "yes", st);
     expect(r.intent).toBe("unclear");
     expect(r.confidence).toBe(0);
+  });
+});
+
+describe("final review edge cases (1 Dec)", () => {
+  it("R23 decimal shorthand and lakh grouping", () => {
+    expect(extractFees("I'll do it for 14.5k")).toEqual([14500]);
+    expect(extractFees("My rate is ₹1,20,000 for a reel")).toEqual([120000]);
+  });
+  it("R24 a clear yes with a factual question is a yes; 'ok/great + question' is still a question", () => {
+    expect(readByRules("Yes, happy to do it! What is the posting deadline?", s).intent).toBe("accept");
+    expect(readByRules("Ok, what is the product?", s).intent).toBe("question");
+    expect(readByRules("Yes, but when is the deadline?", s).intent).toBe("question");
+  });
+  it("R25 negative statements with positive words are a decline, never a yes", () => {
+    expect(readByRules("Not happy to do this one, sorry. Good luck with the launch!", s).intent).toBe("decline");
+  });
+  it("R26 several amounts in one reply never become a deal on their own (rules path asks)", () => {
+    const r = readByRules("Yes, ₹12,000 works for me, even though I usually charge 15k.", s);
+    expect(r.intent).toBe("unclear");
+  });
+  it("R27 automatic replies are recognised by subject or header", () => {
+    expect(isAutoReply({ subject: "Automatic reply: [INV-001] Glowleaf x creator collaboration" })).toBe(true);
+    expect(isAutoReply({ subject: "Out of Office: back Monday" })).toBe(true);
+    expect(isAutoReply({ subject: "Re: [INV-001] offer", auto: true })).toBe(true);
+    expect(isAutoReply({ subject: "Re: [INV-001] offer" })).toBe(false);
   });
 });

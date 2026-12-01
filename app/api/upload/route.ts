@@ -61,7 +61,9 @@ export async function POST(req: Request) {
           message: `The file was not accepted: ${v.errors.length} problem${v.errors.length === 1 ? "" : "s"} found. Nothing was sent to any creator.`,
           errors: v.errors,
           warnings: v.warnings,
-          manager_notified: mode === "live" ? notified : [],
+          // Addresses Gmail accepted the problem report for (accepted for sending, not proof of inbox delivery).
+          manager_notified: mode === "live" ? notified.sent : [],
+          ...(mode === "live" && notified.failed.length ? { manager_notify_failed: notified.failed } : {}),
         },
         422,
       );

@@ -8,7 +8,7 @@ import { AlertTriangle, ArrowRight, CheckCircle2, Download, FileSpreadsheet, Fla
 type Issue = { sheet?: string; row?: number; field?: string; message: string };
 type Result =
   | { ok: true; status: "accepted" | "duplicate"; run_id: string; message: string; invitations?: { invite_id: string; creator: string; status: string }[]; warnings?: Issue[]; dashboard_url: string }
-  | { ok: false; status: string; message: string; errors?: Issue[]; warnings?: Issue[]; manager_notified?: string[] };
+  | { ok: false; status: string; message: string; errors?: Issue[]; warnings?: Issue[]; manager_notified?: string[]; manager_notify_failed?: string[] };
 
 export function Upload({ liveReady }: { liveReady: boolean }) {
   const [mode, setMode] = useState<"live" | "simulation">(liveReady ? "live" : "simulation");
@@ -181,7 +181,8 @@ function Rejected({ r }: { r: Extract<Result, { ok: false }> }) {
         <div>
           <div className="font-medium text-ink">{r.status === "rejected" ? "File not accepted. Nothing was sent to creators." : "Couldn't start"}</div>
           <div className="text-ink-2 text-[13px]">{r.message}</div>
-          {!!r.manager_notified?.length && <div className="text-ink-3 text-[12.5px] mt-1">The problem list was also emailed to the Brand Manager.</div>}
+          {!!r.manager_notified?.length && <div className="text-ink-3 text-[12.5px] mt-1">The problem list was also sent to the Brand Manager ({r.manager_notified.length} address{r.manager_notified.length === 1 ? "" : "es"}).</div>}
+          {!!r.manager_notify_failed?.length && <div className="text-no text-[12.5px] mt-1">The problem list could not be emailed to {r.manager_notify_failed.length} manager address{r.manager_notify_failed.length === 1 ? "" : "es"}; the list below is the record.</div>}
         </div>
       </div>
       {!!r.errors?.length && (

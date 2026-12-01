@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { LIMITS, TIMING, suppressionScope, type FinalStatus } from "./config";
 import type { Db, Row } from "./db";
 import { onDeliveryFailure, onHardStop, onReply, onTimer, summaryLine, type Decision, type EmailKind, type InvState } from "./engine";
-import { emailOf, isBounce, normEmail, type MailIn } from "./gmail";
+import { emailOf, isAutoReply, isBounce, normEmail, type MailIn } from "./gmail";
 import { cleanReply, readReply } from "./reader";
 import { fileErrorBody, FILE_ERROR_SUBJECT, renderEmail, SUMMARY_SUBJECT, summaryBody } from "./templates";
 import type { Issue, ValidationResult } from "./validate";
@@ -78,21 +78,36 @@ export async function recordUpload(db: Db, u: { ipHash: string; fileName: string
   ]);
 }
 
-/** A rejected file: tell every valid manager in it (live mode), send nothing to creators. */
-export async function rejectFile(ctx: Ctx, v: ValidationResult, fileName: string, fileHash: string, mode: "live" | "simulation"): Promise<string[]> {
+/**
+ * A rejected file: tell every valid manager in it (live mode), send nothing to creators.
+ * Returns the managers whose report Gmail actually accepted, and those it could not reach.
+ */
+export async function rejectFile(ctx: Ctx, v: ValidationResult, fileName: string, fileHash: string, mode: "live" | "simulation"): Promise<{ sent: string[]; failed: string[] }> {
   const { db } = ctx;
   const notified: string[] = [];
-  const bucket = ctx.now().toISOString().slice(0, 13); // at most one report per file per manager per hour
+  const keys: string[] = [];
+  // One report per file per manager per 2 minutes: absorbs a double-click or a retried request,
+  // but a deliberate re-upload (e.g. re-running a test case) is reported again.
+  const t = ctx.now();
+  const bucket = `${t.toISOString().slice(0, 13)}:${Math.floor(t.getUTCMinutes() / 2)}`;
   for (const mgr of v.managerEmails.slice(0, 5)) {
     const idem = `fileerr:${fileHash}:${mgr}:${bucket}`;
     const rows = await db.q(
       `insert into messages (direction, kind, to_addr, subject, body, idem_key, status, sent_at, next_attempt_at) values ('out','file_error',$1,$2,$3,$4,$5,$6,$7) on conflict (idem_key) do nothing returning id`,
       [mgr, FILE_ERROR_SUBJECT, fileErrorBody(fileName, v.errors), idem, mode === "simulation" ? "simulated" : "queued", mode === "simulation" ? ctx.now() : null, ctx.now()],
     );
-    if (rows.length) notified.push(mgr);
+    if (rows.length) {
+      notified.push(mgr);
+      keys.push(idem);
+    }
   }
-  if (mode === "live") await sendQueued(ctx, { fileErrorsOnly: true });
-  return notified;
+  if (mode !== "live" || !keys.length) return { sent: mode === "live" ? [] : notified, failed: [] };
+  await sendQueued(ctx, { fileErrorsOnly: true });
+  const st = await db.q(`select to_addr, status from messages where idem_key = any($1::text[])`, [keys]);
+  return {
+    sent: st.filter((r) => r.status === "sent").map((r) => r.to_addr as string),
+    failed: st.filter((r) => r.status !== "sent").map((r) => r.to_addr as string),
+  };
 }
 
 export async function createRun(ctx: Ctx, v: ValidationResult, fileName: string, fileHash: string, mode: "live" | "simulation"): Promise<UploadOutcome> {
@@ -314,14 +329,30 @@ async function matchInvitation(db: Db, m: MailIn, mode: "live" | "simulation"): 
       return { inv: null, by: `thread matched ${rows[0].invite_id} but sender ${m.fromEmail} is not that creator` };
     }
   }
+  if (m.refs?.length) {
+    // In-Reply-To / References naming one of our emails: as reliable as the thread.
+    const rows = await db.q(
+      `select i.* from messages ms join invitations i on i.id = ms.invitation_id join runs r on r.id = i.run_id
+       where ms.direction = 'out' and ms.rfc_message_id = any($1::text[]) and r.mode = $2 limit 1`,
+      [m.refs, mode],
+    );
+    if (rows.length) {
+      if (rows[0].creator_email_norm === sender) return { inv: rows[0], by: "in-reply-to" };
+      return { inv: null, by: `reply references ${rows[0].invite_id} but sender ${m.fromEmail} is not that creator` };
+    }
+  }
   const ids = [...m.subject.matchAll(/\[([A-Za-z0-9][A-Za-z0-9._-]{0,39})\]/g)].map((x) => x[1].toUpperCase());
   for (const id of ids) {
-    const open = await db.q(
+    const rows = await db.q(
       `select i.* from invitations i join runs r on r.id = i.run_id where i.invite_id = $1 and i.creator_email_norm = $2 and r.mode = $3
-       order by (i.phase <> 'closed') desc, r.created_at desc limit 1`,
+       order by (i.phase <> 'closed') desc, r.created_at desc limit 5`,
       [id, sender, mode],
     );
-    if (open.length) return { inv: open[0], by: "subject+sender" };
+    const open = rows.filter((r) => r.phase !== "closed");
+    // The same creator with the same invite ID open in two campaigns, and the reply is outside our
+    // threads: we can't tell which deal it's about, so neither campaign is touched.
+    if (open.length > 1) return { inv: null, by: `ambiguous: ${id} from ${m.fromEmail} is open in ${open.length} campaigns and the reply is outside their email threads` };
+    if (rows.length) return { inv: rows[0], by: "subject+sender" };
   }
   return { inv: null, by: ids.length ? `subject ${ids.join(",")} but no invitation for sender ${m.fromEmail}` : "no thread or invite ID" };
 }
@@ -355,6 +386,12 @@ export async function handleInbound(ctx: Ctx, m: MailIn, mode: "live" | "simulat
   }
   const inv = found.inv;
   const run = (await db.q(`select * from runs where id = $1`, [inv.run_id]))[0];
+  if (isAutoReply(m)) {
+    // Out-of-office and similar: not an answer. Keep waiting; the normal reminder and time-outs apply.
+    await db.q(`update inbound set run_id=$2, invitation_id=$3, matched_by=$4, note='automatic reply ignored' where gmail_message_id=$1`, [m.id, run.id, inv.id, found.by]);
+    await log(db, run.id, inv.id, "auto_reply", `${inv.invite_id}: automatic reply ("${m.subject.slice(0, 60)}") ignored; still waiting for the creator.`);
+    return "processed";
+  }
   const text = cleanReply(m.text);
   const late = inv.phase === "closed";
   await db.q(`update inbound set run_id=$2, invitation_id=$3, matched_by=$4, late=$5 where gmail_message_id=$1`, [m.id, run.id, inv.id, found.by, late]);
@@ -382,7 +419,10 @@ export async function handleInbound(ctx: Ctx, m: MailIn, mode: "live" | "simulat
 // ------------------------------------------------------------------ clock
 
 /** Reminders, silences and the hard stop for every running run. */
-export async function runTimers(ctx: Ctx, onlyRunId?: string) {
+export async function runTimers(ctx: Ctx, onlyRunId?: string, opts: { inboxRead?: boolean } = {}) {
+  // If this beat couldn't read the inbox, a reply may be sitting there unread: don't close anyone
+  // for silence (or remind them) now. The hard stop still applies, so the 2-hour promise holds.
+  const silenceOk = opts.inboxRead !== false;
   const { db } = ctx;
   const runs = await db.q(`select * from runs where status = 'running' ${onlyRunId ? "and id = $1" : ""}`, onlyRunId ? [onlyRunId] : []);
   for (const run of runs) {
@@ -400,6 +440,7 @@ export async function runTimers(ctx: Ctx, onlyRunId?: string) {
         continue;
       }
       if (pending.length || !inv.last_sent_at) continue; // our email hasn't gone yet: silence can't start
+      if (!silenceOk && run.mode === "live") continue;
       const since = (now.getTime() - new Date(inv.last_sent_at).getTime()) / MIN;
       const d = onTimer(toState(inv), since);
       if (d) await apply(ctx, run, inv, d, `timer:${inv.last_ask}`, { inReplyTo: inv.last_rfc_id });
@@ -455,7 +496,7 @@ export async function tick(ctx: Ctx): Promise<Record<string, unknown>> {
       await log(db, null, null, "inbox_error", `Could not read the desk inbox: ${(e as Error).message}`);
     }
     report.sent = await sendQueued(ctx);
-    await runTimers(ctx);
+    await runTimers(ctx, undefined, { inboxRead: !report.inboxError });
     const open = await db.q(`select id from runs where status = 'running'`);
     for (const r of open) await settleRun(ctx, r.id);
     await db.q(`insert into kv (k, v, at) values ('last_tick', $1, $2) on conflict (k) do update set v = excluded.v, at = excluded.at`, [JSON.stringify(report), ctx.now()]);

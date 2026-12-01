@@ -52,11 +52,14 @@ export function extractFees(text: string): number[] {
 
 const INJECTION = /\b(ignore (all|any|the|your|previous|prior)|disregard (the|your|all|previous)|system prompt|you are (an?|the) (ai|assistant|model|bot)|as an ai|new instructions|developer mode|override (the|your))\b/i;
 const OPT_OUT = /\b(unsubscribe|stop (emailing|e-mailing|mailing|contacting|messaging|sending)|(don'?t|do not|never) (email|e-mail|contact|message|mail|write to) me|remove me|take me off|no more (emails|messages)|opt(ing)? out)\b|^\s*stop[.!]?\s*$/im;
-const DECLINE = /\b(not interested|no thanks|no thank you|i('| a)?m (going to |gonna )?pass|i('| wi)ll pass|pass on this|(have to|must|will) decline|i decline|can'?t (do|take) (this|it|on)|won'?t be able|not able to (do|take)|not available|unavailable|not for me|not a fit)\b/i;
+const DECLINE = /\b(not interested|not (happy|keen|willing|going|able) to (do|take|go ahead)|(have|need) to say no|no thanks|no thank you|i('| a)?m (going to |gonna )?pass|i('| wi)ll pass|pass on this|(have to|must|will) decline|i decline|can'?t (do|take) (this|it|on)|won'?t be able|not able to (do|take)|not available|unavailable|not for me|not a fit)\b/i;
 const CONDITIONAL = /\b(if|only if|provided|as long as|but|unless|subject to|on condition)\b/i;
 const FIRM = /\b(i('| wi)ll do (it|this|that)?\s*(for|at)|i can do (it|this|that)?\s*(for|at)|happy to do (it|this|that)?\s*(for|at)|i('| a)?m (in|happy|okay|ok|good) (for|at|with)|deal at|agreed? at|confirm(ed)? (for|at)|let'?s (do|go with|lock)|lock (it|me) in (for|at)|yes,? (for|at)|works for me at|fine (for|at)|ok(ay)? (for|at))\b/i;
 const TENTATIVE = /\b(can you|could you|would you|will you|is .{0,20}possible|how about|what about|my (usual |standard |normal )?(rate|fee|charge|price)|i (usually |normally |generally )?charge|i'?d (need|want|prefer|like)|i (need|want|expect)|looking for|ask(ing)? for)\b/i;
 const ACCEPT = /^\s*(yes|yep|yeah|yup|sure|absolutely|definitely|of course|sounds (good|great|perfect)|works for me|that works|deal|done|confirmed|i confirm|happy to|i('| a)?m in|count me in|ok(ay)?|great|perfect|agreed|let'?s do it|i accept|accepted|love to|would love to)\b/i;
+
+/** Only unmistakable yeses: "ok", "great", "sure" in front of a question are not a commitment. */
+const CLEAR_YES = /^\s*(yes|yep|yeah|absolutely|definitely|count me in|i('| a)?m in|happy to (do it|do this|be part)|i accept|deal|confirmed|i confirm|sounds (good|great|perfect)|would love to|love to)\b/i;
 
 const OOS: [OutOfScopeKind, RegExp][] = [
   ["exclusivity", /\bexclusiv/i],
@@ -98,6 +101,9 @@ export function readByRules(text: string, s: Pick<InvState, "deliverables">): Re
   }
   if (isQuestion) {
     const topics = Q_TOPICS.filter(([, re]) => re.test(t)).map(([q]) => q);
+    // "Yes, happy to! What's the deadline?" is a yes. The confirmation restates the deadline and
+    // deliverables, so the question is answered too. A conditional yes ("yes, but…") is not.
+    if (CLEAR_YES.test(t) && !conditional && t.length <= 200) return { ...base, intent: "accept", fee: null, commitment: "none", questions: topics, confidence: 0.75 };
     if (topics.length) return { ...base, intent: "question", fee: null, commitment: "none", questions: topics, confidence: 0.7 };
     if (/\b(better|more|higher|increase|bump)\b/i.test(t)) return { ...base, intent: "counter", fee: null, commitment: "none", confidence: 0.7 };
     return { ...base, intent: "unclear", fee: null, commitment: "none", confidence: 0.6 };

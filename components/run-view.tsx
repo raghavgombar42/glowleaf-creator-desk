@@ -339,7 +339,7 @@ function Summary({ d }: { d: Detail }) {
         </pre>
       </Card>
       <Card>
-        <CardHead title="Delivered to" />
+        <CardHead title="Sent to" hint="Accepted by Gmail for sending." />
         <ul className="px-5 pb-5 space-y-3">
           {d.summaries.length === 0 && <li className="text-ink-3 text-[13px]">Not sent yet.</li>}
           {d.summaries.map((s, k) => (
