@@ -188,13 +188,38 @@ export function serverlessUrl(url: string, onVercel = !!process.env.VERCEL): str
   return onVercel ? u.replace(/(pooler\.supabase\.com):5432\//, "$1:6543/") : u;
 }
 
+/** At most `n` tasks at once; the rest wait their turn. */
+function limiter(n: number) {
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  return async <T,>(task: () => Promise<T>): Promise<T> => {
+    if (active >= n) await new Promise<void>((r) => waiting.push(r));
+    active++;
+    try {
+      return await task();
+    } finally {
+      active--;
+      waiting.shift()?.();
+    }
+  };
+}
+
+const PG_MAX = 3;
+
 async function pgDb(url: string): Promise<Db> {
-  const sql = postgres(serverlessUrl(url), { max: 2, idle_timeout: 5, max_lifetime: 60 * 5, connect_timeout: 10, prepare: false, onnotice: () => {} });
+  const sql = postgres(serverlessUrl(url), { max: PG_MAX, idle_timeout: 5, max_lifetime: 60 * 5, connect_timeout: 10, prepare: false, onnotice: () => {} });
+  // postgres.js pipelines extra queries onto a busy connection when more run at once than it has
+  // connections. Supabase's transaction pooler never answers a pipelined query, so the page hangs
+  // (found 1 Dec: four parallel dashboard queries hung; each alone took ~50 ms). Never run more
+  // statements at once than there are connections. A transaction holds one slot until it ends;
+  // statements inside it use its own connection.
+  const slot = limiter(PG_MAX);
   const wrap = (s: postgres.Sql | postgres.TransactionSql, inTx: boolean): Db => ({
-    q: async (text, params = []) => (await s.unsafe(text, params as any[])) as any,
+    q: async (text, params = []) =>
+      inTx ? ((await s.unsafe(text, params as any[])) as any) : slot(async () => (await s.unsafe(text, params as any[])) as any),
     tx: async (fn) => {
       if (inTx) return fn(wrap(s, true));
-      return (sql.begin(async (t) => fn(wrap(t, true))) as unknown) as Promise<any>;
+      return slot(() => (sql.begin(async (t) => fn(wrap(t, true))) as unknown) as Promise<any>);
     },
     close: async () => { await sql.end({ timeout: 2 }); },
   });
