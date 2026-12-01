@@ -5,6 +5,20 @@ import { mask, publicInvitation } from "./server";
 
 // Read models for the dashboard and the status API. Creator emails are always masked.
 
+/**
+ * A jsonb value as a JS value. Rows written before 1 Dec on Supabase hold JSON *text* inside the
+ * jsonb column (the driver encoded the string again), so unwrap up to twice.
+ */
+function json(v: unknown): unknown {
+  let x = v;
+  for (let i = 0; i < 2 && typeof x === "string"; i++) {
+    try { x = JSON.parse(x); } catch { break; }
+  }
+  return x;
+}
+const asArray = (v: unknown): any[] => (Array.isArray(v) ? v : []);
+const asObject = (v: unknown): Record<string, any> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, any>) : null);
+
 export type RunCard = {
   id: string;
   created_at: string;
@@ -65,7 +79,7 @@ export async function runDetail(db: Db, id: string) {
   const byInv = new Map<string, string>(invs.map((i) => [i.id, i.invite_id]));
   return {
     run: card(run, invs),
-    warnings: run.warnings ?? [],
+    warnings: asArray(json(run.warnings)),
     invitations: invs.map(publicInvitation),
     messages: msgs.map((m) => ({
       id: m.id,
@@ -82,7 +96,7 @@ export async function runDetail(db: Db, id: string) {
       error: (m.last_error as string | null) ?? null,
       at: iso(m.sent_at ?? m.created_at),
     })),
-    events: events.map((e) => ({ at: iso(e.at), type: e.type as string, message: e.message as string, invite_id: e.invitation_id ? byInv.get(e.invitation_id) ?? null : null, detail: e.detail })),
+    events: events.map((e) => ({ at: iso(e.at), type: e.type as string, message: e.message as string, invite_id: e.invitation_id ? byInv.get(e.invitation_id) ?? null : null, detail: asObject(json(e.detail)) })),
     summary_lines: lines,
     summaries,
   };

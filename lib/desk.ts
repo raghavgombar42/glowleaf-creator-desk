@@ -28,7 +28,7 @@ let clockNow: () => Date = () => new Date();
 export const setClock = (f: () => Date) => { clockNow = f; };
 
 async function log(db: Db, runId: string | null, invId: string | null, type: string, message: string, detail: Record<string, unknown> = {}) {
-  await db.q(`insert into events (run_id, invitation_id, type, message, detail, at) values ($1,$2,$3,$4,$5,$6)`, [runId, invId, type, message, JSON.stringify(detail), clockNow()]);
+  await db.q(`insert into events (run_id, invitation_id, type, message, detail, at) values ($1,$2,$3,$4,$5::text::jsonb,$6)`, [runId, invId, type, message, JSON.stringify(detail), clockNow()]);
 }
 
 /** Virtual "now" for a run: real time, plus the fast-forward used only by simulation runs. */
@@ -73,7 +73,7 @@ export async function rateLimited(db: Db, ipHash: string, now: Date): Promise<bo
 }
 
 export async function recordUpload(db: Db, u: { ipHash: string; fileName: string; fileHash: string | null; mode: string; outcome: string; errors?: Issue[]; runId?: string | null }) {
-  await db.q(`insert into uploads (ip_hash, file_name, file_hash, mode, outcome, errors, run_id) values ($1,$2,$3,$4,$5,$6,$7)`, [
+  await db.q(`insert into uploads (ip_hash, file_name, file_hash, mode, outcome, errors, run_id) values ($1,$2,$3,$4,$5,$6::text::jsonb,$7)`, [
     u.ipHash, u.fileName, u.fileHash, u.mode, u.outcome, JSON.stringify(u.errors ?? []), u.runId ?? null,
   ]);
 }
@@ -120,7 +120,7 @@ export async function createRun(ctx: Ctx, v: ValidationResult, fileName: string,
   try {
     out = await db.tx(async (t) => {
       const [run] = await t.q(
-        `insert into runs (mode, file_name, file_hash, hard_stop_at, warnings, created_at) values ($1,$2,$3,$4,$5,$6) returning *`,
+        `insert into runs (mode, file_name, file_hash, hard_stop_at, warnings, created_at) values ($1,$2,$3,$4,$5::text::jsonb,$6) returning *`,
         [mode, fileName.slice(0, 200), fileHash, new Date(now.getTime() + TIMING.hardStopMin * MIN), JSON.stringify(v.warnings), now],
       );
       const byId = new Map(v.creators.map((c) => [c.creator_id, c]));
@@ -541,7 +541,7 @@ export async function tick(ctx: Ctx): Promise<Record<string, unknown>> {
     await runTimers(ctx, undefined, { inboxRead: !report.inboxError });
     const open = await db.q(`select id from runs where status = 'running'`);
     for (const r of open) await settleRun(ctx, r.id);
-    await db.q(`insert into kv (k, v, at) values ('last_tick', $1, $2) on conflict (k) do update set v = excluded.v, at = excluded.at`, [JSON.stringify(report), ctx.now()]);
+    await db.q(`insert into kv (k, v, at) values ('last_tick', $1::text::jsonb, $2) on conflict (k) do update set v = excluded.v, at = excluded.at`, [JSON.stringify(report), ctx.now()]);
   } finally {
     await db.q(`update leases set until = $2 where name = 'tick' and holder = $1`, [holder, new Date(ctx.now().getTime() - 1000)]);
   }
