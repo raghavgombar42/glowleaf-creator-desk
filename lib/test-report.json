@@ -1,12 +1,12 @@
 {
-  "ran_at_ist": "29 Nov 2026, 1:26 pm IST",
-  "passed": 99,
-  "total": 99,
+  "ran_at_ist": "1 Dec 2026, 6:01 pm IST",
+  "passed": 117,
+  "total": 117,
   "groups": [
     {
       "name": "File checks",
-      "passed": 19,
-      "total": 19
+      "passed": 21,
+      "total": 21
     },
     {
       "name": "Fee & reply rules",
@@ -15,13 +15,13 @@
     },
     {
       "name": "Reply reader",
-      "passed": 23,
-      "total": 23
+      "passed": 33,
+      "total": 33
     },
     {
       "name": "End-to-end runs (fake mailbox)",
-      "passed": 28,
-      "total": 28
+      "passed": 34,
+      "total": 34
     }
   ],
   "note": "End-to-end runs use a real Postgres database, a fake mailbox and a fake clock, so the two-hour window runs in seconds. Live email tests with real inboxes are recorded separately in docs/LIVE-TESTS.md."

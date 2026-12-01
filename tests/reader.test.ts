@@ -133,3 +133,12 @@ describe("audit fixes (1 Dec)", () => {
     expect(readByRules("Can I post on the 22nd instead?", s).out_of_scope.map((o) => o.kind)).toEqual(["deadline_change"]);
   });
 });
+
+describe("questions must ask something (1 Dec)", () => {
+  it("R32 the model calling hesitation a 'question' is overruled to unclear; real questions stay questions", () => {
+    const st2 = { deliverables: "1 Reel and 2 Stories", current_offer: 10000 } as InvState;
+    const q = { intent: "question", fee: null, commitment: "none", out_of_scope: [], questions: ["deadline"], confidence: 0.8, injection_suspected: false };
+    expect(checkAI(q, "Maybe? Depends on my schedule next month.", st2).intent).toBe("unclear");
+    expect(checkAI(q, "When is the posting deadline?", st2).intent).toBe("question");
+  });
+});

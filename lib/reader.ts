@@ -356,6 +356,11 @@ export function checkAI(p: Record<string, unknown>, text: string, s: InvState): 
     if (finalIntent === "accept" || finalIntent === "counter") { finalIntent = "unclear"; fee = null; commitment = "none"; }
     notes.push("instruction-like text in reply");
   }
+  // A "question" must actually ask something. "Maybe? Depends on my schedule." is hesitation.
+  if (finalIntent === "question" && !/\b(what|when|where|which|who|why|how|is|are|can|could|will|would|do|does|did|any|should|may i)\b/i.test(text)) {
+    finalIntent = "unclear";
+    notes.push("no actual question asked; treated as unclear");
+  }
   if (finalIntent === "accept" && fee === null && CONDITIONAL.test(text) && !out_of_scope.length) {
     // "Yes, but…" with no stated term: not a clean yes.
     if (confidence > 0.55) confidence = 0.55;
